@@ -8,7 +8,7 @@ import {
   type SeasonId,
   type WorldState,
 } from './core/types';
-import { lerp } from './core/noise';
+import { clamp, lerp } from './core/noise';
 import { DistanceBlurPass } from './core/dofPostPass';
 import { TerrainSystem } from './world/terrainSystem';
 import { SkySystem } from './environment/skySystem';
@@ -22,12 +22,51 @@ import { ExplorationSystem } from './gameplay/exploration';
 import { GameHUD } from './ui/hud';
 
 const SEASON_ORDER: SeasonId[] = ['spring', 'summer', 'autumn', 'winter'];
+const PREFS_KEY = 'le-voyage-douta-mobile-prefs-v1';
+
+interface SavedPrefs {
+  touchSensitivity?: number;
+  invertY?: boolean;
+  autoCameraFollow?: boolean;
+  leftHanded?: boolean;
+  hapticsEnabled?: boolean;
+  autoResolution?: boolean;
+  quality?: QualityId;
+}
+
+function loadPrefs(): SavedPrefs {
+  try {
+    const raw = localStorage.getItem(PREFS_KEY);
+    return raw ? (JSON.parse(raw) as SavedPrefs) : {};
+  } catch {
+    return {};
+  }
+}
+
+function savePrefs(state: WorldState): void {
+  try {
+    const data: SavedPrefs = {
+      touchSensitivity: state.touchSensitivity,
+      invertY: state.invertY,
+      autoCameraFollow: state.autoCameraFollow,
+      leftHanded: state.leftHanded,
+      hapticsEnabled: state.hapticsEnabled,
+      autoResolution: state.autoResolution,
+      quality: state.quality,
+    };
+    localStorage.setItem(PREFS_KEY, JSON.stringify(data));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 async function bootstrap() {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
   const uiRoot = document.getElementById('ui-root') as HTMLElement;
 
-  const isMobile = /Android|iPhone|iPad/i.test(navigator.userAgent) || window.innerWidth < 900;
+  const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.innerWidth < 960;
+  const prefs = loadPrefs();
+  const weakHardware = isMobile && (navigator.hardwareConcurrency || 8) <= 4;
 
   const state: WorldState = {
     timeOfDay: 10.6,
@@ -37,7 +76,7 @@ async function bootstrap() {
     seasonBlend: 0.45,
     autoSeason: false,
     weather: 'clear',
-    quality: 'balanced',
+    quality: prefs.quality ?? (weakHardware ? 'eco' : 'balanced'),
     cameraPreset: 'balanced',
     dofEnabled: true,
     dofStrength: 1.0,
@@ -49,6 +88,12 @@ async function bootstrap() {
     photoMode: false,
     showFps: false,
     muted: false,
+    touchSensitivity: prefs.touchSensitivity ?? 1.0,
+    invertY: prefs.invertY ?? false,
+    autoCameraFollow: prefs.autoCameraFollow ?? true,
+    leftHanded: prefs.leftHanded ?? false,
+    hapticsEnabled: prefs.hapticsEnabled ?? true,
+    autoResolution: prefs.autoResolution ?? true,
   };
 
   const renderer = new THREE.WebGLRenderer({
@@ -63,14 +108,48 @@ async function bootstrap() {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.2, 1100);
-  const dofPass = new DistanceBlurPass(renderer, window.innerWidth, window.innerHeight);
+
+  const getViewportSize = () => {
+    const vv = window.visualViewport;
+    return {
+      w: Math.max(1, Math.round(vv ? vv.width : window.innerWidth)),
+      h: Math.max(1, Math.round(vv ? vv.height : window.innerHeight)),
+    };
+  };
+
+  const initVp = getViewportSize();
+  const camera = new THREE.PerspectiveCamera(58, initVp.w / initVp.h, 0.2, 1100);
+  const dofPass = new DistanceBlurPass(renderer, initVp.w, initVp.h);
+
+  // Adaptive resolution scale (smoothly protects mobile phones/tablets from overheating & stutter)
+  let dprScale = 1.0;
+  let lastResizeW = initVp.w;
+  let lastResizeH = initVp.h;
+
+  const syncRendererSize = (forceDofResize = false) => {
+    const { w, h } = getViewportSize();
+    const preset = QUALITY_PRESETS[state.quality];
+    const targetDpr = clamp(
+      Math.min(window.devicePixelRatio || 1, preset.dprCap) * (state.autoResolution ? dprScale : 1.0),
+      0.75,
+      preset.dprCap
+    );
+    const changed = w !== lastResizeW || h !== lastResizeH || Math.abs(renderer.getPixelRatio() - targetDpr) > 0.04;
+    if (changed || forceDofResize) {
+      lastResizeW = w;
+      lastResizeH = h;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setPixelRatio(targetDpr);
+      renderer.setSize(w, h, false);
+      dofPass.resize(w, h);
+    }
+  };
 
   const applyQuality = (q: QualityId) => {
     state.quality = q;
     const preset = QUALITY_PRESETS[q];
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.dprCap));
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    dprScale = 1.0;
     renderer.shadowMap.enabled = preset.shadowsEnabled;
     sky.sunLight.castShadow = preset.shadowsEnabled;
     if (sky.sunLight.shadow.mapSize.x !== preset.shadowMapSize) {
@@ -79,7 +158,23 @@ async function bootstrap() {
       sky.sunLight.shadow.map = null;
     }
     state.dofEnabled = preset.dofEnabled;
-    dofPass.resize(window.innerWidth, window.innerHeight);
+    syncRendererSize(true);
+    savePrefs(state);
+  };
+
+  // Screen Wake Lock keeps phone/tablet screen awake during calm walks
+  let wakeLockSentinel: { release: () => Promise<void> } | null = null;
+  const requestWakeLock = async () => {
+    try {
+      const nav = navigator as unknown as {
+        wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+      };
+      if (nav.wakeLock && document.visibilityState === 'visible') {
+        wakeLockSentinel = await nav.wakeLock.request('screen');
+      }
+    } catch {
+      // Ignore if battery saver / unsupported browser blocks wakeLock
+    }
   };
 
   // Build world systems
@@ -110,11 +205,16 @@ async function bootstrap() {
       hud.syncDrawerUi();
     }
   );
+  player.autoCameraFollow = state.autoCameraFollow;
   scene.add(player.rig.root);
+
+  let elapsed = 0;
+  let paused = false;
 
   const hud = new GameHUD(uiRoot, state, player, exploration, {
     onEnter: () => {
       sound.unlock();
+      requestWakeLock();
       if (isMobile && document.documentElement.requestFullscreen) {
         document.documentElement.requestFullscreen().catch(() => {});
         const orient = screen.orientation as unknown as { lock?: (mode: string) => Promise<void> };
@@ -149,6 +249,13 @@ async function bootstrap() {
     onToggleDof: () => {
       state.dofEnabled = !state.dofEnabled;
     },
+    onTouchSettingsChange: () => {
+      savePrefs(state);
+      syncRendererSize(false);
+    },
+    onCamInput: () => {
+      player.markManualCamInput(elapsed);
+    },
     onToggleMute: () => {
       state.muted = !state.muted;
     },
@@ -172,13 +279,25 @@ async function bootstrap() {
 
   applyQuality(state.quality);
 
-  window.addEventListener('resize', () => {
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
-    const preset = QUALITY_PRESETS[state.quality];
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.dprCap));
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    dofPass.resize(window.innerWidth, window.innerHeight);
+  const onViewportResize = () => syncRendererSize(true);
+  window.addEventListener('resize', onViewportResize);
+  window.addEventListener('orientationchange', () => setTimeout(onViewportResize, 120));
+  window.visualViewport?.addEventListener('resize', onViewportResize);
+
+  // Save mobile battery & thermals when tab/app goes to background!
+  let prev = performance.now();
+  document.addEventListener('visibilitychange', () => {
+    const hidden = document.visibilityState !== 'visible';
+    paused = hidden;
+    sound.setPaused(hidden);
+    if (!hidden) {
+      prev = performance.now();
+      requestWakeLock();
+      syncRendererSize(true);
+    } else if (wakeLockSentinel) {
+      wakeLockSentinel.release().catch(() => {});
+      wakeLockSentinel = null;
+    }
   });
 
   canvas.addEventListener('webglcontextlost', (e) => {
@@ -216,6 +335,14 @@ async function bootstrap() {
       state.dofStrength = strength;
       hud.syncDrawerUi();
     },
+    setLeftHanded: (on: boolean) => {
+      state.leftHanded = on;
+      hud.syncDrawerUi();
+    },
+    openDrawer: (open: boolean) => {
+      document.getElementById('drawer')?.classList.toggle('open', open);
+      hud.syncDrawerUi();
+    },
     setSeason: (s: SeasonId) => {
       state.autoSeason = false;
       state.season = s;
@@ -241,6 +368,7 @@ async function bootstrap() {
       dofEnabled: state.dofEnabled,
       cameraPreset: player.cameraPreset,
       camDist: player.camDist,
+      dpr: renderer.getPixelRatio(),
       calls: renderer.info.render.calls,
       tris: renderer.info.render.triangles,
     }),
@@ -250,19 +378,33 @@ async function bootstrap() {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
 
-  let prev = performance.now();
-  let elapsed = 0;
   let fpsSmooth = 60;
   let hudTick = 0;
+  let perfTick = 0;
 
   const animate = (now: number) => {
     requestAnimationFrame(animate);
+    if (paused) return;
+
     const dt = Math.min((now - prev) * 0.001, 0.05);
     prev = now;
     elapsed += dt;
     if (dt > 0.0001) fpsSmooth = lerp(fpsSmooth, 1 / dt, 0.08);
 
     const preset = QUALITY_PRESETS[state.quality];
+
+    // Gentle adaptive resolution scaling every 2.5s when enabled on mobile/tablet
+    perfTick += dt;
+    if (state.autoResolution && perfTick >= 2.5 && elapsed > 4.0) {
+      perfTick = 0;
+      if (fpsSmooth < 29 && dprScale > 0.72) {
+        dprScale = Math.max(0.72, dprScale - 0.12);
+        syncRendererSize(false);
+      } else if (fpsSmooth > 52 && dprScale < 1.0) {
+        dprScale = Math.min(1.0, dprScale + 0.08);
+        syncRendererSize(false);
+      }
+    }
 
     if (state.autoTime && !state.photoMode) {
       state.timeOfDay = (state.timeOfDay + state.timeSpeed * dt) % 24;

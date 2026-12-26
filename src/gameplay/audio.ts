@@ -19,11 +19,19 @@ export class SoundEngine {
   private cricketTimer = 0.6;
   private unlocked = false;
 
+  private paused = false;
+
   public unlock(): void {
-    if (this.unlocked) return;
+    if (this.unlocked) {
+      if (this.ctx && this.ctx.state === 'suspended' && !this.paused) {
+        this.ctx.resume().catch(() => {});
+      }
+      return;
+    }
     try {
       const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.ctx = new AC();
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = 0.45;
       this.masterGain.connect(this.ctx.destination);
@@ -72,8 +80,18 @@ export class SoundEngine {
     }
   }
 
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+    if (!this.ctx) return;
+    if (paused && this.ctx.state === 'running') {
+      this.ctx.suspend().catch(() => {});
+    } else if (!paused && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
   public update(dt: number, playerPos: THREE.Vector3, state: WorldState, dayFactor: number): void {
-    if (!this.unlocked || !this.ctx || !this.masterGain || !this.windGain || !this.windFilter || !this.waterGain || !this.waterFilter) return;
+    if (this.paused || !this.unlocked || !this.ctx || !this.masterGain || !this.windGain || !this.windFilter || !this.waterGain || !this.waterFilter) return;
     if (this.ctx.state === 'suspended' && !state.muted) {
       this.ctx.resume().catch(() => {});
     }

@@ -42,6 +42,13 @@ export interface WorldState {
   photoMode: boolean;
   showFps: boolean;
   muted: boolean;
+  // Mobile & tablet gameplay preferences
+  touchSensitivity: number; // 0.5..2.0
+  invertY: boolean;
+  autoCameraFollow: boolean;
+  leftHanded: boolean;
+  hapticsEnabled: boolean;
+  autoResolution: boolean;
 }
 
 export interface PointOfInterest {

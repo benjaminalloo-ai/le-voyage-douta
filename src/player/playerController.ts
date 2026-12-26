@@ -104,6 +104,11 @@ export class PlayerController {
 
   // Touch / keyboard virtual inputs
   public moveInput = new THREE.Vector2(0, 0);
+  public isSprinting = false;
+  public autoCameraFollow = true;
+  private lastCamInputTime = -10;
+  private recentering = false;
+  private targetRecenterYaw = 0;
   private keys = new Set<string>();
   private jumpQueued = false;
   private stepAccum = 0;
@@ -112,6 +117,17 @@ export class PlayerController {
   private curShoulderX = 0;
   private curLookY = 1.75;
   private curFov = 58;
+
+  public markManualCamInput(elapsedNow: number): void {
+    this.lastCamInputTime = elapsedNow;
+    this.recentering = false;
+  }
+
+  public recenterCamera(): void {
+    // Camera sits behind Outa when camYaw === yaw + PI (since camera looks toward -sin(camYaw), -cos(camYaw) while Outa faces +sin(yaw), +cos(yaw))
+    this.targetRecenterYaw = this.yaw + Math.PI;
+    this.recentering = true;
+  }
 
   constructor(
     private camera: THREE.PerspectiveCamera,
@@ -203,15 +219,21 @@ export class PlayerController {
     if (this.keys.has('KeyW') || this.keys.has('KeyZ') || this.keys.has('ArrowUp')) iy += 1;
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) iy -= 1;
 
-    const inputLen = Math.hypot(ix, iy);
-    if (inputLen > 1) {
-      ix /= inputLen;
-      iy /= inputLen;
-    } else if (this.autoRun && inputLen < 0.15) {
+    const rawLen = Math.hypot(ix, iy);
+    // Smooth radial deadzone so accidental thumb wobble stays calm
+    if (rawLen < 0.08) {
+      ix = 0;
+      iy = 0;
+    } else if (rawLen > 1) {
+      ix /= rawLen;
+      iy /= rawLen;
+    } else if (this.autoRun && rawLen < 0.15) {
       iy = 0.85;
     }
 
-    const sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || Math.hypot(ix, iy) > 0.72;
+    const inputLen = Math.hypot(ix, iy);
+    const sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || inputLen > 0.72;
+    this.isSprinting = sprint && inputLen > 0.15;
     const moveSpeed = this.swimming ? 4.6 : sprint ? 10.5 : 5.4;
 
     const forward = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
@@ -229,7 +251,25 @@ export class PlayerController {
       this.yaw += delta * Math.min(1, dt * 10);
     }
 
-    const mag = clamp(Math.hypot(ix, iy), 0, 1);
+    // Smooth camera recenter button / double-tap OR gentle 1-thumb auto-follow when walking laterally
+    if (this.recentering) {
+      let dYaw = this.targetRecenterYaw - this.camYaw;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      this.camYaw += dYaw * Math.min(1, dt * 8.0);
+      if (Math.abs(dYaw) < 0.015) this.recentering = false;
+    } else if (
+      this.autoCameraFollow &&
+      this.cameraPreset !== 'first_person' &&
+      elapsed - this.lastCamInputTime > 1.5 &&
+      inputLen > 0.2 &&
+      Math.abs(ix) > 0.25
+    ) {
+      // Gentle cinematic shoulder drift so 1-thumb players never fight the camera!
+      this.camYaw -= ix * dt * 0.72;
+    }
+
+    const mag = clamp(inputLen, 0, 1);
     const targetVx = desiredDir.x * moveSpeed * mag;
     const targetVz = desiredDir.z * moveSpeed * mag;
     this.velocity.x = lerp(this.velocity.x, targetVx, Math.min(1, dt * 11));

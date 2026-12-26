@@ -4,7 +4,7 @@
   "description": "Exploration contemplative en 3e personne d'une grande forêt stylisée Pixar, rivières, cascades, saisons et ciels interactifs.",
   "start_url": "./",
   "display": "fullscreen",
-  "orientation": "landscape",
+  "orientation": "any",
   "background_color": "#1a2a24",
   "theme_color": "#2f5f4e",
   "icons": [

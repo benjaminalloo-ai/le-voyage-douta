@@ -24,6 +24,8 @@ export interface HudCallbacks {
   onToggleAutoSeason: () => void;
   onCameraPresetSelect: (p: CameraPresetId) => void;
   onToggleDof: () => void;
+  onTouchSettingsChange: () => void;
+  onCamInput: () => void;
   onToggleMute: () => void;
   onTogglePhoto: () => void;
   onInteract: () => void;
@@ -46,6 +48,11 @@ const WEATHER_LABELS: Record<WeatherId, string> = {
 
 const CAMERA_ORDER: CameraPresetId[] = ['close', 'balanced', 'far', 'cinematic', 'first_person'];
 
+const SVG_SPEAKER_ON =
+  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+const SVG_SPEAKER_OFF =
+  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
+
 export class GameHUD {
   private root: HTMLElement;
   private loadingEl!: HTMLElement;
@@ -67,11 +74,14 @@ export class GameHUD {
   private camPresetBtn!: HTMLButtonElement;
   private zoomSlider!: HTMLInputElement;
   private zoomVal!: HTMLElement;
+  private sensSlider!: HTMLInputElement;
+  private sensVal!: HTMLElement;
   private timeSlider!: HTMLInputElement;
   private timeVal!: HTMLElement;
   private fpsEl!: HTMLElement;
   private joystickEl!: HTMLElement;
   private joystickKnob!: HTMLElement;
+  private joyHintEl!: HTMLElement;
   private poiListEl!: HTMLElement;
   private poiCountEl!: HTMLElement;
   private journalTab: 'pois' | 'species' = 'pois';
@@ -81,8 +91,11 @@ export class GameHUD {
   private joyOrigin = { x: 0, y: 0 };
   private camTouchId: number | null = null;
   private camLast = { x: 0, y: 0 };
+  private camTapStart = { x: 0, y: 0, t: 0 };
+  private lastTapTime = 0;
   private pinchDist: number | null = null;
   private mouseDrag = false;
+  private lastInteractPoiId: string | null = null;
   private compassMarks: { el: HTMLElement; yawOffset?: number; poi?: PointOfInterest }[] = [];
 
   constructor(
@@ -98,6 +111,15 @@ export class GameHUD {
     this.syncDrawerUi();
   }
 
+  private haptic(pattern: number | number[] = 10): void {
+    if (!this.state.hapticsEnabled) return;
+    try {
+      navigator.vibrate?.(pattern);
+    } catch {
+      // Ignore unsupported browsers (e.g. iOS Safari)
+    }
+  }
+
   private buildDom(): void {
     this.root.innerHTML = `
       <div class="loading-screen" id="loading-screen">
@@ -111,21 +133,32 @@ export class GameHUD {
         </div>
       </div>
 
-      <div id="hud-wrap">
+      <div id="hud-wrap" data-handed="${this.state.leftHanded ? 'left' : 'right'}">
         <div class="touch-left" id="touch-left"></div>
         <div class="touch-right" id="touch-right"></div>
+        <div class="joy-hint" id="joy-hint" aria-hidden="true"><span></span></div>
         <div class="joystick" id="joystick"><div class="joystick-knob" id="joystick-knob"></div></div>
 
         <div class="top-hud">
-          <div class="pill status-pill" id="status-text">10:30 · Printemps</div>
+          <div class="top-left-stack">
+            <div class="pill status-pill" id="status-text">10:30 · Printemps</div>
+            <div class="cam-bar" id="cam-bar">
+              <button class="cam-pill-btn" id="btn-cam-cycle" title="Changer la caméra (C)">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+                <span id="cam-short-label">Normal</span>
+              </button>
+              <button class="cam-zoom-btn" id="btn-zoom-in" title="Zoomer (+)" aria-label="Zoomer">+</button>
+              <button class="cam-zoom-btn" id="btn-zoom-out" title="Dézoomer (-)" aria-label="Dézoomer">−</button>
+            </div>
+          </div>
+
           <div class="compass" id="compass"><div class="compass-center"></div></div>
+
           <div class="top-actions">
             <button class="icon-btn" id="btn-photo" title="Mode Photo" aria-label="Mode Photo">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
             </button>
-            <button class="icon-btn" id="btn-mute" title="Son" aria-label="Son">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
-            </button>
+            <button class="icon-btn" id="btn-mute" title="Son" aria-label="Son">${SVG_SPEAKER_ON}</button>
             <button class="icon-btn" id="btn-menu" title="Monde et Carnet" aria-label="Monde et Carnet">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.4 1.08H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             </button>
@@ -138,24 +171,35 @@ export class GameHUD {
           <div class="banner-sub" id="banner-sub"></div>
         </div>
 
-        <div class="cam-bar" id="cam-bar">
-          <button class="cam-pill-btn" id="btn-cam-cycle" title="Changer la caméra (C)">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
-            <span id="cam-short-label">Normal</span>
-          </button>
-          <button class="cam-zoom-btn" id="btn-zoom-in" title="Zoomer (+)" aria-label="Zoomer">+</button>
-          <button class="cam-zoom-btn" id="btn-zoom-out" title="Dézoomer (-)" aria-label="Dézoomer">−</button>
-        </div>
-
         <div class="action-pad">
           <button class="pad-btn interact" id="btn-interact" style="display:none">✨ Observer</button>
           <div class="action-row">
-            <button class="pad-btn small" id="btn-autorun" title="Course auto"><span class="glyph">▶</span></button>
-            <button class="pad-btn" id="btn-jump"><span class="glyph">↑</span><span>Saut</span></button>
+            <button class="pad-btn small" id="btn-recenter" title="Recentrer caméra (double-tap)" aria-label="Recentrer caméra">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></svg>
+            </button>
+            <button class="pad-btn small" id="btn-autorun" title="Course auto" aria-label="Course auto"><span class="glyph">▶</span></button>
+            <button class="pad-btn" id="btn-jump" aria-label="Saut"><span class="glyph">↑</span><span>Saut</span></button>
           </div>
         </div>
 
         <div class="drawer" id="drawer">
+          <div class="drawer-section">
+            <div class="drawer-title">
+              <span>Commandes tactiles</span>
+              <span id="sens-val">${this.state.touchSensitivity.toFixed(1)}×</span>
+            </div>
+            <div class="slider-row">
+              <span class="slider-lbl">Sensibilité</span>
+              <input type="range" id="sens-slider" min="0.5" max="2.0" step="0.1" value="${this.state.touchSensitivity}" />
+            </div>
+            <div class="chip-grid" style="margin-top:8px">
+              <button class="chip" id="chip-autofollow">Suivi auto</button>
+              <button class="chip" id="chip-inverty">Inverser Y</button>
+              <button class="chip" id="chip-haptics">Vibrations</button>
+              <button class="chip" id="chip-lefthanded">Mode Gaucher</button>
+            </div>
+          </div>
+
           <div class="drawer-section">
             <div class="drawer-title">
               <span>Caméra & Flou</span>
@@ -163,7 +207,7 @@ export class GameHUD {
             </div>
             <div class="chip-grid three" id="camera-chips"></div>
             <div class="slider-row" style="margin-top:8px">
-              <span style="font-size:0.68rem;color:var(--muted)">Zoom</span>
+              <span class="slider-lbl">Zoom</span>
               <input type="range" id="zoom-slider" min="1.8" max="34" step="0.2" value="9.2" />
             </div>
             <div style="margin-top:8px">
@@ -188,7 +232,7 @@ export class GameHUD {
           <div class="drawer-section">
             <div class="drawer-title">
               <span>Saison</span>
-              <button class="chip" id="chip-auto-season" style="padding:3px 8px;font-size:0.65rem">Auto</button>
+              <button class="chip" id="chip-auto-season" style="padding:4px 10px;font-size:0.68rem">Auto</button>
             </div>
             <div class="chip-grid" id="season-chips"></div>
           </div>
@@ -199,10 +243,11 @@ export class GameHUD {
           </div>
 
           <div class="drawer-section">
-            <div class="drawer-title"><span>Performance Android</span></div>
+            <div class="drawer-title"><span>Performance Mobile</span></div>
             <div class="chip-grid three" id="quality-chips"></div>
-            <div style="margin-top:8px">
-              <button class="chip" id="chip-fps" style="width:100%">Afficher FPS</button>
+            <div class="chip-grid" style="margin-top:8px">
+              <button class="chip" id="chip-autores">Résolution auto</button>
+              <button class="chip" id="chip-fps">Afficher FPS</button>
             </div>
           </div>
 
@@ -219,7 +264,7 @@ export class GameHUD {
           </div>
         </div>
 
-        <div class="rotate-hint">↻ Tournez votre téléphone en mode paysage</div>
+        <div class="rotate-hint">↻ Tournez votre téléphone en paysage pour un confort optimal</div>
         <div class="hint-desktop">ZQSD : marcher · Souris : caméra · C : angle · Molette/+/- : zoom · Espace : saut</div>
         <div class="fps-badge" id="fps-badge" style="display:none">-- FPS</div>
       </div>
@@ -244,15 +289,18 @@ export class GameHUD {
     this.camPresetBtn = this.root.querySelector('#btn-cam-cycle')!;
     this.zoomSlider = this.root.querySelector('#zoom-slider')!;
     this.zoomVal = this.root.querySelector('#zoom-val')!;
+    this.sensSlider = this.root.querySelector('#sens-slider')!;
+    this.sensVal = this.root.querySelector('#sens-val')!;
     this.timeSlider = this.root.querySelector('#time-slider')!;
     this.timeVal = this.root.querySelector('#time-val')!;
     this.fpsEl = this.root.querySelector('#fps-badge')!;
     this.joystickEl = this.root.querySelector('#joystick')!;
     this.joystickKnob = this.root.querySelector('#joystick-knob')!;
+    this.joyHintEl = this.root.querySelector('#joy-hint')!;
     this.poiListEl = this.root.querySelector('#poi-list')!;
     this.poiCountEl = this.root.querySelector('#poi-count')!;
 
-    // Build compass ticks (cardinals + POI diamonds)
+    // Build compass ticks
     const cardinals: [string, number][] = [
       ['N', 0],
       ['E', -Math.PI / 2],
@@ -283,6 +331,7 @@ export class GameHUD {
       b.dataset.camera = p;
       b.textContent = CAMERA_PRESETS[p].shortLabel;
       b.onclick = () => {
+        this.haptic(8);
         this.cb.onCameraPresetSelect(p);
         this.syncDrawerUi();
       };
@@ -297,6 +346,7 @@ export class GameHUD {
       b.dataset.season = s;
       b.textContent = SEASON_LABELS[s];
       b.onclick = () => {
+        this.haptic(8);
         this.cb.onSeasonSelect(s);
         this.syncDrawerUi();
       };
@@ -311,6 +361,7 @@ export class GameHUD {
       b.dataset.weather = w;
       b.textContent = WEATHER_LABELS[w];
       b.onclick = () => {
+        this.haptic(8);
         this.cb.onWeatherSelect(w);
         this.syncDrawerUi();
       };
@@ -325,44 +376,57 @@ export class GameHUD {
       b.dataset.quality = q;
       b.textContent = QUALITY_PRESETS[q].label;
       b.onclick = () => {
+        this.haptic(8);
         this.cb.onQualityChange(q);
         this.syncDrawerUi();
       };
       qGrid.appendChild(b);
     });
 
-    // Button listeners
+    // Action button listeners
     this.enterBtn.onclick = () => {
+      this.haptic(12);
       this.loadingEl.classList.add('hidden');
       this.cb.onEnter();
     };
     this.root.querySelector('#btn-menu')!.addEventListener('click', () => {
+      this.haptic(8);
       this.drawerEl.classList.toggle('open');
       this.syncDrawerUi();
     });
     this.photoBtn.onclick = () => {
+      this.haptic(8);
       this.cb.onTogglePhoto();
       this.hudWrap.classList.toggle('photo-mode', this.state.photoMode);
       this.photoBtn.classList.toggle('active', this.state.photoMode);
     };
     this.muteBtn.onclick = () => {
       this.cb.onToggleMute();
-      this.muteBtn.innerHTML = this.state.muted
-        ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>'
-        : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+      this.muteBtn.innerHTML = this.state.muted ? SVG_SPEAKER_OFF : SVG_SPEAKER_ON;
     };
     this.root.querySelector('#btn-jump')!.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      this.haptic(12);
       this.player.requestJump();
     });
+    this.root.querySelector('#btn-recenter')!.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.haptic(8);
+      this.player.recenterCamera();
+    });
     this.autoRunBtn.onclick = () => {
+      this.haptic(10);
       this.player.autoRun = !this.player.autoRun;
       this.autoRunBtn.classList.toggle('active', this.player.autoRun);
     };
-    this.interactBtn.onclick = () => this.cb.onInteract();
+    this.interactBtn.onclick = () => {
+      this.haptic([12, 30, 16]);
+      this.cb.onInteract();
+    };
 
     // Quick camera cycle & zoom buttons
     this.camPresetBtn.onclick = () => {
+      this.haptic(8);
       const next = this.player.cycleCameraPreset();
       this.cb.onCameraPresetSelect(next);
       this.syncDrawerUi();
@@ -381,6 +445,41 @@ export class GameHUD {
     });
     this.root.querySelector('#chip-dof')!.addEventListener('click', () => {
       this.cb.onToggleDof();
+      this.syncDrawerUi();
+    });
+
+    // Mobile & tablet touch settings controls
+    this.sensSlider.addEventListener('input', () => {
+      this.state.touchSensitivity = parseFloat(this.sensSlider.value);
+      this.sensVal.textContent = `${this.state.touchSensitivity.toFixed(1)}×`;
+      this.cb.onTouchSettingsChange();
+    });
+    this.root.querySelector('#chip-autofollow')!.addEventListener('click', () => {
+      this.state.autoCameraFollow = !this.state.autoCameraFollow;
+      this.player.autoCameraFollow = this.state.autoCameraFollow;
+      this.cb.onTouchSettingsChange();
+      this.syncDrawerUi();
+    });
+    this.root.querySelector('#chip-inverty')!.addEventListener('click', () => {
+      this.state.invertY = !this.state.invertY;
+      this.cb.onTouchSettingsChange();
+      this.syncDrawerUi();
+    });
+    this.root.querySelector('#chip-haptics')!.addEventListener('click', () => {
+      this.state.hapticsEnabled = !this.state.hapticsEnabled;
+      this.haptic(10);
+      this.cb.onTouchSettingsChange();
+      this.syncDrawerUi();
+    });
+    this.root.querySelector('#chip-lefthanded')!.addEventListener('click', () => {
+      this.state.leftHanded = !this.state.leftHanded;
+      this.hudWrap.dataset.handed = this.state.leftHanded ? 'left' : 'right';
+      this.cb.onTouchSettingsChange();
+      this.syncDrawerUi();
+    });
+    this.root.querySelector('#chip-autores')!.addEventListener('click', () => {
+      this.state.autoResolution = !this.state.autoResolution;
+      this.cb.onTouchSettingsChange();
       this.syncDrawerUi();
     });
 
@@ -423,34 +522,55 @@ export class GameHUD {
     });
   }
 
-  private bindTouchAndMouse(): void {
-    const left = this.root.querySelector('#touch-left') as HTMLElement;
-    const right = this.root.querySelector('#touch-right') as HTMLElement;
-    const maxR = 46;
+  private getJoystickRadius(): number {
+    return window.innerWidth >= 768 ? 58 : 48;
+  }
 
-    left.addEventListener('touchstart', (e) => {
-      if (this.joyTouchId !== null) return;
+  private bindTouchAndMouse(): void {
+    const moveZone = this.root.querySelector('#touch-left') as HTMLElement;
+    const camZone = this.root.querySelector('#touch-right') as HTMLElement;
+
+    // Adaptive floating virtual joystick — smoothly drags its center if thumb travels past maxR!
+    moveZone.addEventListener('touchstart', (e) => {
+      if (this.joyTouchId !== null || e.changedTouches.length === 0) return;
       const t = e.changedTouches[0];
       this.joyTouchId = t.identifier;
       this.joyOrigin = { x: t.clientX, y: t.clientY };
       this.joystickEl.style.left = `${t.clientX}px`;
       this.joystickEl.style.top = `${t.clientY}px`;
       this.joystickEl.classList.add('active');
+      this.joystickEl.classList.remove('sprint');
+      this.joyHintEl.classList.add('hidden');
       this.joystickKnob.style.transform = 'translate(-50%, -50%)';
     }, { passive: true });
 
-    left.addEventListener('touchmove', (e) => {
+    moveZone.addEventListener('touchmove', (e) => {
+      const maxR = this.getJoystickRadius();
       for (const t of Array.from(e.changedTouches)) {
         if (t.identifier !== this.joyTouchId) continue;
-        const dx = t.clientX - this.joyOrigin.x;
-        const dy = t.clientY - this.joyOrigin.y;
+        let dx = t.clientX - this.joyOrigin.x;
+        let dy = t.clientY - this.joyOrigin.y;
         const dist = Math.hypot(dx, dy);
-        const cl = Math.min(dist, maxR);
-        const nx = dist > 0.1 ? (dx / dist) * cl : 0;
-        const ny = dist > 0.1 ? (dy / dist) * cl : 0;
+
+        // Dynamic follow-origin so long glides feel fluid on both compact phones and wide tablets!
+        if (dist > maxR * 1.18) {
+          const pull = dist - maxR * 1.18;
+          this.joyOrigin.x += (dx / dist) * pull;
+          this.joyOrigin.y += (dy / dist) * pull;
+          this.joystickEl.style.left = `${this.joyOrigin.x}px`;
+          this.joystickEl.style.top = `${this.joyOrigin.y}px`;
+          dx = t.clientX - this.joyOrigin.x;
+          dy = t.clientY - this.joyOrigin.y;
+        }
+
+        const clamped = Math.min(Math.hypot(dx, dy), maxR);
+        const curDist = Math.hypot(dx, dy);
+        const nx = curDist > 0.1 ? (dx / curDist) * clamped : 0;
+        const ny = curDist > 0.1 ? (dy / curDist) * clamped : 0;
         this.joystickKnob.style.transform = `translate(calc(-50% + ${nx}px), calc(-50% + ${ny}px))`;
         this.player.moveInput.set(nx / maxR, -ny / maxR);
-        if (Math.hypot(nx, ny) > 8 && this.player.autoRun) {
+        this.joystickEl.classList.toggle('sprint', clamped / maxR > 0.72);
+        if (clamped > 8 && this.player.autoRun) {
           this.player.autoRun = false;
           this.autoRunBtn.classList.remove('active');
         }
@@ -461,60 +581,80 @@ export class GameHUD {
       for (const t of Array.from(e.changedTouches)) {
         if (t.identifier === this.joyTouchId) {
           this.joyTouchId = null;
-          this.joystickEl.classList.remove('active');
+          this.joystickEl.classList.remove('active', 'sprint');
+          this.joyHintEl.classList.remove('hidden');
           this.player.moveInput.set(0, 0);
         }
       }
     };
-    left.addEventListener('touchend', endJoy);
-    left.addEventListener('touchcancel', endJoy);
+    moveZone.addEventListener('touchend', endJoy);
+    moveZone.addEventListener('touchcancel', endJoy);
 
-    // Right side: camera orbit + 2-finger pinch zoom (1.8 m .. 34 m)
-    right.addEventListener('touchstart', (e) => {
-      if (e.touches.length === 2) {
-        const a = e.touches[0];
-        const b = e.touches[1];
+    // Camera zone: uses e.targetTouches (NOT e.touches!) so left-thumb movement + right-thumb orbit NEVER conflict!
+    camZone.addEventListener('touchstart', (e) => {
+      if (e.targetTouches.length === 2) {
+        const a = e.targetTouches[0];
+        const b = e.targetTouches[1];
         this.pinchDist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
         this.camTouchId = null;
-      } else if (e.touches.length === 1 && this.camTouchId === null) {
-        const t = e.changedTouches[0];
+      } else if (e.targetTouches.length === 1 && this.camTouchId === null) {
+        const t = e.targetTouches[0];
         this.camTouchId = t.identifier;
         this.camLast = { x: t.clientX, y: t.clientY };
+        this.camTapStart = { x: t.clientX, y: t.clientY, t: performance.now() };
       }
     }, { passive: true });
 
-    right.addEventListener('touchmove', (e) => {
-      if (e.touches.length === 2 && this.pinchDist !== null) {
-        const a = e.touches[0];
-        const b = e.touches[1];
+    camZone.addEventListener('touchmove', (e) => {
+      if (e.targetTouches.length === 2 && this.pinchDist !== null) {
+        const a = e.targetTouches[0];
+        const b = e.targetTouches[1];
         const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
         const delta = this.pinchDist - d;
         this.pinchDist = d;
-        this.player.setZoomDist(this.player.targetCamDist + delta * 0.045);
+        this.player.setZoomDist(this.player.targetCamDist + delta * 0.048);
         return;
       }
+      const sens = this.state.touchSensitivity;
+      const ySign = this.state.invertY ? -1 : 1;
       for (const t of Array.from(e.changedTouches)) {
         if (t.identifier !== this.camTouchId) continue;
         const dx = t.clientX - this.camLast.x;
         const dy = t.clientY - this.camLast.y;
         this.camLast = { x: t.clientX, y: t.clientY };
-        this.player.camYaw -= dx * 0.0065;
-        this.player.camPitch = clamp(this.player.camPitch + dy * 0.0048, -0.35, 1.08);
+        this.player.camYaw -= dx * 0.0062 * sens;
+        this.player.camPitch = clamp(this.player.camPitch + dy * 0.0046 * sens * ySign, -0.35, 1.08);
+        this.cb.onCamInput();
       }
     }, { passive: true });
 
     const endCam = (e: TouchEvent) => {
-      if (e.touches.length < 2) this.pinchDist = null;
+      if (e.targetTouches.length < 2) this.pinchDist = null;
       for (const t of Array.from(e.changedTouches)) {
-        if (t.identifier === this.camTouchId) this.camTouchId = null;
+        if (t.identifier === this.camTouchId) {
+          // Detect quick double-tap to smoothly recenter camera behind Outa!
+          const dtTap = performance.now() - this.camTapStart.t;
+          const moved = Math.hypot(t.clientX - this.camTapStart.x, t.clientY - this.camTapStart.y);
+          if (dtTap < 240 && moved < 14) {
+            const now = performance.now();
+            if (now - this.lastTapTime < 320) {
+              this.haptic(8);
+              this.player.recenterCamera();
+              this.lastTapTime = 0;
+            } else {
+              this.lastTapTime = now;
+            }
+          }
+          this.camTouchId = null;
+        }
       }
     };
-    right.addEventListener('touchend', endCam);
-    right.addEventListener('touchcancel', endCam);
+    camZone.addEventListener('touchend', endCam);
+    camZone.addEventListener('touchcancel', endCam);
 
     // Desktop mouse drag + wheel zoom
     const onDown = (e: MouseEvent) => {
-      if ((e.target as HTMLElement).closest('.drawer, .cam-bar, button, input')) return;
+      if ((e.target as HTMLElement).closest('.drawer, .cam-bar, .top-actions, button, input')) return;
       this.mouseDrag = true;
       this.camLast = { x: e.clientX, y: e.clientY };
     };
@@ -523,17 +663,21 @@ export class GameHUD {
       const dx = e.clientX - this.camLast.x;
       const dy = e.clientY - this.camLast.y;
       this.camLast = { x: e.clientX, y: e.clientY };
-      this.player.camYaw -= dx * 0.0055;
-      this.player.camPitch = clamp(this.player.camPitch + dy * 0.0042, -0.35, 1.08);
+      const sens = this.state.touchSensitivity;
+      const ySign = this.state.invertY ? -1 : 1;
+      this.player.camYaw -= dx * 0.0055 * sens;
+      this.player.camPitch = clamp(this.player.camPitch + dy * 0.0042 * sens * ySign, -0.35, 1.08);
+      this.cb.onCamInput();
     };
     const onUp = () => {
       this.mouseDrag = false;
     };
-    left.addEventListener('mousedown', onDown);
-    right.addEventListener('mousedown', onDown);
+    moveZone.addEventListener('mousedown', onDown);
+    camZone.addEventListener('mousedown', onDown);
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
     window.addEventListener('wheel', (e) => {
+      if ((e.target as HTMLElement).closest('.drawer')) return;
       this.player.zoomBy(e.deltaY * 0.015);
     }, { passive: true });
   }
@@ -547,6 +691,7 @@ export class GameHUD {
   }
 
   public showDiscovery(poi: PointOfInterest): void {
+    this.haptic([16, 40, 22]);
     this.bannerKicker.textContent = 'Lieu découvert';
     this.bannerTitle.textContent = poi.name;
     this.bannerSub.textContent = poi.subtitle;
@@ -556,6 +701,7 @@ export class GameHUD {
   }
 
   public showSpeciesDiscovery(sp: SpeciesEntry): void {
+    this.haptic([14, 30, 18]);
     this.bannerKicker.textContent = 'Herbier complété';
     this.bannerTitle.textContent = `${sp.icon} ${sp.name}`;
     this.bannerSub.textContent = sp.subtitle;
@@ -565,11 +711,14 @@ export class GameHUD {
   }
 
   public syncDrawerUi(): void {
+    this.hudWrap.dataset.handed = this.state.leftHanded ? 'left' : 'right';
     const h = Math.floor(this.state.timeOfDay) % 24;
     const m = Math.floor((this.state.timeOfDay % 1) * 60);
     const fmt = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
     this.timeVal.textContent = fmt;
     this.timeSlider.value = String(this.state.timeOfDay.toFixed(1));
+    this.sensSlider.value = String(this.state.touchSensitivity.toFixed(1));
+    this.sensVal.textContent = `${this.state.touchSensitivity.toFixed(1)}×`;
     this.zoomSlider.value = String(clamp(this.player.targetCamDist, 1.8, 34).toFixed(1));
     this.zoomVal.textContent =
       this.player.cameraPreset === 'first_person' ? 'Yeux' : `${this.player.targetCamDist.toFixed(1)} m`;
@@ -577,6 +726,11 @@ export class GameHUD {
     const shortLabel = this.root.querySelector('#cam-short-label');
     if (shortLabel) shortLabel.textContent = CAMERA_PRESETS[this.player.cameraPreset].shortLabel;
 
+    this.root.querySelector('#chip-autofollow')?.classList.toggle('active', this.state.autoCameraFollow);
+    this.root.querySelector('#chip-inverty')?.classList.toggle('active', this.state.invertY);
+    this.root.querySelector('#chip-haptics')?.classList.toggle('active', this.state.hapticsEnabled);
+    this.root.querySelector('#chip-lefthanded')?.classList.toggle('active', this.state.leftHanded);
+    this.root.querySelector('#chip-autores')?.classList.toggle('active', this.state.autoResolution);
     this.root.querySelector('#chip-auto-time')?.classList.toggle('active', this.state.autoTime);
     this.root.querySelector('#chip-auto-season')?.classList.toggle('active', this.state.autoSeason);
     this.root.querySelector('#chip-fps')?.classList.toggle('active', this.state.showFps);
@@ -629,6 +783,7 @@ export class GameHUD {
         <button class="poi-tp">Y aller</button>
       `;
       row.querySelector('.poi-tp')!.addEventListener('click', () => {
+        this.haptic(10);
         this.cb.onTeleport(poi);
         this.drawerEl.classList.remove('open');
       });
@@ -654,11 +809,16 @@ export class GameHUD {
 
     if (this.state.showFps) this.fpsEl.textContent = `${Math.round(fps)} FPS`;
 
-    if (this.exploration.activePoi) {
-      this.interactBtn.style.display = 'flex';
-      this.interactBtn.textContent = `✨ ${this.exploration.activePoi.name}`;
-    } else {
-      this.interactBtn.style.display = 'none';
+    const curPoi = this.exploration.activePoi;
+    const curPoiId = curPoi ? curPoi.id : null;
+    if (curPoiId !== this.lastInteractPoiId) {
+      this.lastInteractPoiId = curPoiId;
+      if (curPoi) {
+        this.interactBtn.style.display = 'flex';
+        this.interactBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.1 6.4L20.5 10.5l-6.4 2.1L12 19l-2.1-6.4L3.5 10.5l6.4-2.1L12 2z"/></svg><span>${curPoi.name}</span>`;
+      } else {
+        this.interactBtn.style.display = 'none';
+      }
     }
 
     // Compass bearings relative to player camera forward

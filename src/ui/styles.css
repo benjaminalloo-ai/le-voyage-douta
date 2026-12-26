@@ -1,6 +1,6 @@
 :root {
   --glass: rgba(18, 28, 26, 0.56);
-  --glass-strong: rgba(15, 24, 22, 0.78);
+  --glass-strong: rgba(15, 24, 22, 0.82);
   --border: rgba(255, 255, 255, 0.22);
   --accent: #f4c668;
   --emerald: #4cc29c;
@@ -15,6 +15,7 @@
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -25,7 +26,10 @@ body {
   padding: 0;
   width: 100%;
   height: 100%;
+  position: fixed;
+  inset: 0;
   overflow: hidden;
+  overscroll-behavior: none;
   background: #172722;
   font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
   color: var(--text);
@@ -132,7 +136,8 @@ body {
 
 .enter-btn {
   margin-top: 16px;
-  padding: 13px 32px;
+  padding: 14px 34px;
+  min-height: 48px;
   border: none;
   border-radius: 999px;
   background: linear-gradient(135deg, #f7d179, #df9c38);
@@ -152,26 +157,27 @@ body {
 .rotate-hint {
   display: none;
   position: fixed;
-  bottom: 14px;
+  bottom: calc(10px + var(--safe-b));
   left: 50%;
   transform: translateX(-50%);
   background: var(--glass-strong);
   border: 1px solid var(--border);
   border-radius: 999px;
-  padding: 7px 14px;
-  font-size: 0.76rem;
+  padding: 6px 14px;
+  font-size: 0.72rem;
   color: var(--accent);
-  z-index: 45;
+  z-index: 25;
   white-space: nowrap;
+  pointer-events: none;
 }
 
-@media (orientation: portrait) and (max-width: 720px) {
+@media (orientation: portrait) and (max-width: 680px) {
   .rotate-hint {
     display: block;
   }
 }
 
-/* Touch zones */
+/* Touch zones — completely full lower corners free for thumbs! */
 .touch-left,
 .touch-right {
   position: fixed;
@@ -191,23 +197,78 @@ body {
   width: 54%;
 }
 
-/* Floating Virtual Joystick */
+/* Left-handed swap: movement on right, camera orbit on left */
+#hud-wrap[data-handed='left'] .touch-left {
+  left: auto;
+  right: 0;
+}
+
+#hud-wrap[data-handed='left'] .touch-right {
+  right: auto;
+  left: 0;
+}
+
+/* Subtle resting thumb guide on touch devices */
+.joy-hint {
+  display: none;
+  position: fixed;
+  left: calc(28px + var(--safe-l));
+  bottom: calc(26px + var(--safe-b));
+  width: 82px;
+  height: 82px;
+  border-radius: 50%;
+  border: 1.5px dashed rgba(255, 255, 255, 0.30);
+  background: rgba(255, 255, 255, 0.04);
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.joy-hint span {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.20);
+}
+
+.joy-hint.hidden {
+  opacity: 0;
+}
+
+#hud-wrap[data-handed='left'] .joy-hint {
+  left: auto;
+  right: calc(28px + var(--safe-r));
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .joy-hint {
+    display: flex;
+  }
+}
+
+/* Adaptive Floating Virtual Joystick with Sprint Glow */
 .joystick {
   position: fixed;
   width: 112px;
   height: 112px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.10);
-  border: 2px solid rgba(255, 255, 255, 0.30);
+  background: rgba(255, 255, 255, 0.11);
+  border: 2px solid rgba(255, 255, 255, 0.34);
   transform: translate(-50%, -50%);
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.18s ease;
+  transition: opacity 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
   backdrop-filter: blur(4px);
 }
 
 .joystick.active {
   opacity: 1;
+}
+
+.joystick.sprint {
+  border-color: var(--accent);
+  box-shadow: 0 0 18px rgba(244, 198, 104, 0.55), inset 0 0 12px rgba(244, 198, 104, 0.2);
 }
 
 .joystick-knob {
@@ -217,12 +278,12 @@ body {
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, 0.85), rgba(244, 198, 104, 0.72));
+  background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, 0.90), rgba(244, 198, 104, 0.72));
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
   transform: translate(-50%, -50%);
 }
 
-/* Top Bar: Compass + Status + Action Icons */
+/* Top HUD Bar */
 .top-hud {
   position: fixed;
   top: calc(10px + var(--safe-t));
@@ -232,6 +293,14 @@ body {
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
+  pointer-events: none;
+}
+
+.top-left-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
   pointer-events: none;
 }
 
@@ -248,11 +317,61 @@ body {
   gap: 8px;
   color: var(--text);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+  white-space: nowrap;
+}
+
+/* Compact Camera Preset & Zoom Bar tucked neatly under status pill (zero thumb conflict!) */
+.cam-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  pointer-events: auto;
+}
+
+.cam-pill-btn {
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--glass);
+  backdrop-filter: blur(10px);
+  color: var(--text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+}
+
+.cam-zoom-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--glass);
+  backdrop-filter: blur(10px);
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+}
+
+.cam-pill-btn:active,
+.cam-zoom-btn:active {
+  transform: scale(0.92);
+  background: rgba(244, 198, 104, 0.34);
 }
 
 .compass {
   position: relative;
-  width: min(260px, 44vw);
+  width: min(260px, 42vw);
   height: 30px;
   border-radius: 999px;
   background: var(--glass);
@@ -302,14 +421,13 @@ body {
 }
 
 .icon-btn {
-  width: 40px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
   border: 1px solid var(--border);
   background: var(--glass);
   backdrop-filter: blur(10px);
   color: var(--text);
-  font-size: 1.05rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -328,16 +446,22 @@ body {
   border-color: var(--accent);
 }
 
-/* Right-bottom Action Cluster */
+/* Ergonomic Thumb Action Arc (bottom-right, swaps to bottom-left in Left-Handed mode) */
 .action-pad {
   position: fixed;
   right: calc(18px + var(--safe-r));
-  bottom: calc(18px + var(--safe-b));
+  bottom: calc(20px + var(--safe-b));
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 10px;
   pointer-events: auto;
+}
+
+#hud-wrap[data-handed='left'] .action-pad {
+  right: auto;
+  left: calc(18px + var(--safe-l));
+  align-items: flex-start;
 }
 
 .action-row {
@@ -347,10 +471,10 @@ body {
 }
 
 .pad-btn {
-  width: 58px;
-  height: 58px;
+  width: 62px;
+  height: 62px;
   border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.32);
+  border: 1.5px solid rgba(255, 255, 255, 0.34);
   background: var(--glass);
   backdrop-filter: blur(8px);
   color: var(--text);
@@ -363,6 +487,7 @@ body {
   gap: 1px;
   cursor: pointer;
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+  touch-action: manipulation;
 }
 
 .pad-btn .glyph {
@@ -371,37 +496,39 @@ body {
 }
 
 .pad-btn:active {
-  transform: scale(0.92);
-  background: rgba(244, 198, 104, 0.35);
+  transform: scale(0.91);
+  background: rgba(244, 198, 104, 0.38);
 }
 
 .pad-btn.small {
-  width: 46px;
-  height: 46px;
+  width: 48px;
+  height: 48px;
 }
 
 .pad-btn.small.active {
-  background: rgba(76, 194, 156, 0.38);
+  background: rgba(76, 194, 156, 0.42);
   border-color: var(--emerald);
 }
 
 .pad-btn.interact {
   width: auto;
-  height: 44px;
-  padding: 0 18px;
+  height: 42px;
+  min-height: 42px;
+  padding: 0 16px;
   border-radius: 999px;
-  background: rgba(244, 198, 104, 0.90);
+  background: rgba(244, 198, 104, 0.94);
   color: #192217;
-  border-color: rgba(255, 255, 255, 0.5);
+  border-color: rgba(255, 255, 255, 0.55);
   flex-direction: row;
   gap: 6px;
-  font-size: 0.82rem;
+  font-size: 0.80rem;
+  font-weight: 800;
 }
 
 /* Discovery Banner */
 .banner {
   position: fixed;
-  top: calc(54px + var(--safe-t));
+  top: calc(56px + var(--safe-t));
   left: 50%;
   transform: translateX(-50%) translateY(-10px);
   background: var(--glass-strong);
@@ -414,6 +541,7 @@ body {
   transition: opacity 0.45s ease, transform 0.45s ease;
   backdrop-filter: blur(12px);
   max-width: 82vw;
+  z-index: 20;
 }
 
 .banner.show {
@@ -439,24 +567,35 @@ body {
   color: var(--muted);
 }
 
-/* World & Journal Drawer */
+/* Scroll-safe World, Touch & Journal Drawer */
 .drawer {
   position: fixed;
   top: calc(58px + var(--safe-t));
   right: calc(12px + var(--safe-r));
   bottom: calc(14px + var(--safe-b));
-  width: min(320px, 86vw);
+  width: min(336px, 88vw);
   background: var(--glass-strong);
   border: 1px solid var(--border);
   border-radius: 20px;
   backdrop-filter: blur(16px);
   padding: 14px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   pointer-events: auto;
-  transform: translateX(115%);
+  transform: translateX(118%);
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
   z-index: 30;
-  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.42);
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.45);
+}
+
+.drawer * {
+  touch-action: pan-y;
+}
+
+.drawer input[type='range'] {
+  touch-action: none;
 }
 
 .drawer.open {
@@ -489,7 +628,7 @@ body {
 .chip-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 6px;
+  gap: 7px;
 }
 
 .chip-grid.three {
@@ -497,7 +636,8 @@ body {
 }
 
 .chip {
-  padding: 7px 8px;
+  padding: 8px 8px;
+  min-height: 38px;
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(255, 255, 255, 0.06);
@@ -520,8 +660,15 @@ body {
   gap: 10px;
 }
 
+.slider-lbl {
+  font-size: 0.7rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
 .slider-row input[type='range'] {
   flex: 1;
+  height: 28px;
   accent-color: var(--accent);
 }
 
@@ -539,82 +686,30 @@ body {
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.10);
   border-radius: 10px;
-  padding: 7px 9px;
+  padding: 8px 10px;
 }
 
 .poi-item strong {
   display: block;
-  font-size: 0.76rem;
+  font-size: 0.78rem;
 }
 
 .poi-item small {
-  font-size: 0.66rem;
+  font-size: 0.67rem;
   color: var(--muted);
 }
 
 .poi-tp {
-  padding: 5px 9px;
+  padding: 7px 11px;
+  min-height: 36px;
   border-radius: 8px;
   border: none;
-  background: rgba(76, 194, 156, 0.25);
+  background: rgba(76, 194, 156, 0.28);
   color: #c8ffea;
-  font-size: 0.68rem;
+  font-size: 0.7rem;
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
-}
-
-/* Compact Camera Preset & Zoom Pill Bar */
-.cam-bar {
-  position: fixed;
-  left: calc(14px + var(--safe-l));
-  bottom: calc(16px + var(--safe-b));
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  pointer-events: auto;
-  z-index: 15;
-}
-
-.cam-pill-btn {
-  height: 36px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--glass);
-  backdrop-filter: blur(10px);
-  color: var(--text);
-  font-size: 0.74rem;
-  font-weight: 700;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
-}
-
-.cam-zoom-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  border: 1px solid var(--border);
-  background: var(--glass);
-  backdrop-filter: blur(10px);
-  color: var(--text);
-  font-size: 1rem;
-  font-weight: 800;
-  line-height: 1;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
-}
-
-.cam-pill-btn:active,
-.cam-zoom-btn:active {
-  transform: scale(0.92);
-  background: rgba(244, 198, 104, 0.34);
 }
 
 /* Photo mode hides clutter except exit button */
@@ -623,6 +718,7 @@ body {
 .photo-mode .touch-left,
 .photo-mode .status-pill,
 .photo-mode .joystick,
+.photo-mode .joy-hint,
 .photo-mode .drawer,
 .photo-mode .cam-bar {
   display: none !important;
@@ -631,7 +727,7 @@ body {
 .fps-badge {
   position: fixed;
   left: calc(14px + var(--safe-l));
-  bottom: calc(58px + var(--safe-b));
+  bottom: calc(14px + var(--safe-b));
   font-size: 0.7rem;
   padding: 3px 8px;
   border-radius: 6px;
@@ -656,5 +752,146 @@ body {
 @media (max-width: 960px), (hover: none) and (pointer: coarse) {
   .hint-desktop {
     display: none;
+  }
+}
+
+/* Compact phone landscape polish (667x375 / 844x390) */
+@media (max-height: 460px) {
+  .top-hud {
+    top: calc(6px + var(--safe-t));
+  }
+  .top-left-stack {
+    gap: 5px;
+  }
+  .pill {
+    padding: 5px 10px;
+    font-size: 0.72rem;
+  }
+  .cam-pill-btn,
+  .cam-zoom-btn {
+    height: 30px;
+  }
+  .cam-zoom-btn {
+    width: 30px;
+  }
+  .icon-btn {
+    width: 38px;
+    height: 38px;
+  }
+  .joy-hint {
+    width: 72px;
+    height: 72px;
+    bottom: calc(18px + var(--safe-b));
+  }
+  .action-pad {
+    bottom: calc(14px + var(--safe-b));
+  }
+  .pad-btn {
+    width: 58px;
+    height: 58px;
+  }
+  .pad-btn.small {
+    width: 44px;
+    height: 44px;
+  }
+  .drawer {
+    top: calc(50px + var(--safe-t));
+    padding: 12px;
+  }
+}
+
+/* Portrait phone layout — ZERO overlap! Compass cleanly wraps beneath top row */
+@media (orientation: portrait) and (max-width: 680px) {
+  .top-hud {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    row-gap: 8px;
+  }
+  .top-left-stack {
+    order: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .top-actions {
+    order: 2;
+    gap: 6px;
+  }
+  .top-actions .icon-btn {
+    width: 38px;
+    height: 38px;
+  }
+  .compass {
+    order: 3;
+    width: 100%;
+    height: 28px;
+  }
+  .banner {
+    top: calc(128px + var(--safe-t));
+    max-width: 92vw;
+  }
+  .drawer {
+    top: calc(64px + var(--safe-t));
+    width: calc(100vw - 24px - var(--safe-l) - var(--safe-r));
+    max-width: 390px;
+  }
+  .action-pad {
+    bottom: calc(46px + var(--safe-b));
+  }
+  .joy-hint {
+    bottom: calc(48px + var(--safe-b));
+  }
+}
+
+/* Tablet ergonomic scaling (iPad / Android tablets >= 768px) */
+@media (min-width: 768px) and (min-height: 540px) {
+  .joystick {
+    width: 136px;
+    height: 136px;
+  }
+  .joystick-knob {
+    width: 58px;
+    height: 58px;
+  }
+  .joy-hint {
+    width: 96px;
+    height: 96px;
+    left: calc(36px + var(--safe-l));
+    bottom: calc(34px + var(--safe-b));
+  }
+  .pad-btn {
+    width: 72px;
+    height: 72px;
+    font-size: 0.78rem;
+  }
+  .pad-btn.small {
+    width: 54px;
+    height: 54px;
+  }
+  .icon-btn {
+    width: 46px;
+    height: 46px;
+  }
+  .cam-pill-btn {
+    height: 40px;
+    padding: 0 14px;
+    font-size: 0.78rem;
+  }
+  .cam-zoom-btn {
+    width: 40px;
+    height: 40px;
+    font-size: 1.15rem;
+  }
+  .drawer {
+    width: 380px;
+    padding: 18px;
+  }
+  .chip {
+    min-height: 44px;
+    font-size: 0.80rem;
+  }
+  .poi-tp {
+    min-height: 42px;
+    padding: 8px 13px;
   }
 }
