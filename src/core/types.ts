@@ -2,6 +2,25 @@ export type SeasonId = 'spring' | 'summer' | 'autumn' | 'winter';
 export type WeatherId = 'clear' | 'breeze' | 'fog' | 'rain';
 export type QualityId = 'eco' | 'balanced' | 'ultra';
 export type BiomeId = 'highland' | 'forest' | 'meadow' | 'bank';
+export type CameraPresetId = 'close' | 'balanced' | 'far' | 'cinematic' | 'first_person';
+
+export interface CameraPresetConfig {
+  label: string;
+  shortLabel: string;
+  dist: number;
+  pitch: number;
+  fov: number;
+  lookY: number;
+  shoulderX: number;
+}
+
+export const CAMERA_PRESETS: Record<CameraPresetId, CameraPresetConfig> = {
+  close: { label: 'Proche', shortLabel: 'Proche', dist: 4.2, pitch: 0.16, fov: 50, lookY: 1.56, shoulderX: 0.42 },
+  balanced: { label: 'Équilibré', shortLabel: 'Normal', dist: 9.2, pitch: 0.25, fov: 58, lookY: 1.75, shoulderX: 0.0 },
+  far: { label: 'Éloigné', shortLabel: 'Loin', dist: 19.5, pitch: 0.36, fov: 62, lookY: 2.05, shoulderX: 0.0 },
+  cinematic: { label: 'Cinématique', shortLabel: 'Ciné', dist: 28.0, pitch: 0.21, fov: 46, lookY: 2.45, shoulderX: 0.0 },
+  first_person: { label: '1re personne', shortLabel: '1re P.', dist: 0.0, pitch: 0.04, fov: 68, lookY: 1.62, shoulderX: 0.0 },
+};
 
 export interface WorldState {
   timeOfDay: number; // 0..24 hours
@@ -12,6 +31,9 @@ export interface WorldState {
   autoSeason: boolean;
   weather: WeatherId;
   quality: QualityId;
+  cameraPreset: CameraPresetId;
+  dofEnabled: boolean;
+  dofStrength: number; // 0..1.5
   windStrength: number; // 0.15..1.5
   windAngle: number; // radians
   snowAmount: number; // 0..1 smooth winter snow cover
@@ -29,7 +51,14 @@ export interface PointOfInterest {
   x: number;
   z: number;
   radius: number;
-  category: 'cascade' | 'forest' | 'water' | 'meadow' | 'vista';
+  category: 'cascade' | 'forest' | 'water' | 'meadow' | 'vista' | 'ruin' | 'camp';
+}
+
+export interface SpeciesEntry {
+  id: string;
+  name: string;
+  icon: string;
+  subtitle: string;
 }
 
 export interface QualityPreset {
@@ -37,6 +66,7 @@ export interface QualityPreset {
   dprCap: number;
   shadowMapSize: number;
   shadowsEnabled: boolean;
+  dofEnabled: boolean;
   grassCount: number;
   flowerCount: number;
   particleScale: number;
@@ -51,36 +81,39 @@ export const QUALITY_PRESETS: Record<QualityId, QualityPreset> = {
     dprCap: 1.25,
     shadowMapSize: 512,
     shadowsEnabled: false,
-    grassCount: 2200,
-    flowerCount: 550,
+    dofEnabled: false,
+    grassCount: 3400,
+    flowerCount: 700,
     particleScale: 0.55,
     fogDensityMult: 1.22,
     lodDistance: 72,
-    viewDistance: 320,
+    viewDistance: 330,
   },
   balanced: {
     label: 'Équilibré',
     dprCap: 1.5,
     shadowMapSize: 1024,
     shadowsEnabled: true,
-    grassCount: 5200,
-    flowerCount: 1200,
+    dofEnabled: true,
+    grassCount: 7800,
+    flowerCount: 1500,
     particleScale: 1.0,
     fogDensityMult: 1.0,
-    lodDistance: 105,
-    viewDistance: 460,
+    lodDistance: 108,
+    viewDistance: 480,
   },
   ultra: {
     label: 'Ultra',
     dprCap: 2.0,
     shadowMapSize: 2048,
     shadowsEnabled: true,
-    grassCount: 9200,
-    flowerCount: 2100,
+    dofEnabled: true,
+    grassCount: 13800,
+    flowerCount: 2600,
     particleScale: 1.35,
     fogDensityMult: 0.85,
-    lodDistance: 145,
-    viewDistance: 560,
+    lodDistance: 148,
+    viewDistance: 580,
   },
 };
 

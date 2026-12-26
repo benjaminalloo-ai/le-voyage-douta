@@ -18,8 +18,10 @@ export interface TerrainUniforms {
   uAutumnAmount: { value: number };
   uSpringAmount: { value: number };
   uWetness: { value: number };
-  uRockMap: { value: THREE.Texture };
-  uDetailMap: { value: THREE.Texture };
+  uGrassMap: { value: THREE.Texture };
+  uForestMap: { value: THREE.Texture };
+  uPebbleMap: { value: THREE.Texture };
+  uCliffMap: { value: THREE.Texture };
 }
 
 export class TerrainSystem {
@@ -33,21 +35,28 @@ export class TerrainSystem {
     this.group.name = 'Terrain_Chunks';
 
     const loader = new THREE.TextureLoader();
-    const detailMap = loader.load('./textures/terrain_detail.jpg');
-    detailMap.wrapS = detailMap.wrapT = THREE.RepeatWrapping;
-    detailMap.colorSpace = THREE.SRGBColorSpace;
+    const prepTex = (path: string) => {
+      const t = loader.load(path);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 4;
+      return t;
+    };
 
-    const rockMap = loader.load('./textures/rock_albedo.jpg');
-    rockMap.wrapS = rockMap.wrapT = THREE.RepeatWrapping;
-    rockMap.colorSpace = THREE.SRGBColorSpace;
+    const grassMap = prepTex('./textures/cc0_grass_albedo.jpg');
+    const forestMap = prepTex('./textures/cc0_forest_albedo.jpg');
+    const pebbleMap = prepTex('./textures/cc0_pebbles_albedo.jpg');
+    const cliffMap = prepTex('./textures/cc0_cliff_albedo.jpg');
 
     this.uniforms = {
       uSnowAmount: { value: 0 },
       uAutumnAmount: { value: 0 },
       uSpringAmount: { value: 0 },
       uWetness: { value: 0 },
-      uRockMap: { value: rockMap },
-      uDetailMap: { value: detailMap },
+      uGrassMap: { value: grassMap },
+      uForestMap: { value: forestMap },
+      uPebbleMap: { value: pebbleMap },
+      uCliffMap: { value: cliffMap },
     };
 
     this.material = new THREE.MeshStandardMaterial({
@@ -56,28 +65,33 @@ export class TerrainSystem {
       metalness: 0.0,
     });
 
-    // Inject lightweight seasonal tint, micro-detail, rock cliff blend, wetness & snow accumulation
+    // Inject multi-biome CC0 Poly Haven photogrammetry blending, cliff triplanar rock, seasons, wetness & snow!
     this.material.onBeforeCompile = (shader) => {
       shader.uniforms.uSnowAmount = this.uniforms.uSnowAmount;
       shader.uniforms.uAutumnAmount = this.uniforms.uAutumnAmount;
       shader.uniforms.uSpringAmount = this.uniforms.uSpringAmount;
       shader.uniforms.uWetness = this.uniforms.uWetness;
-      shader.uniforms.uRockMap = this.uniforms.uRockMap;
-      shader.uniforms.uDetailMap = this.uniforms.uDetailMap;
+      shader.uniforms.uGrassMap = this.uniforms.uGrassMap;
+      shader.uniforms.uForestMap = this.uniforms.uForestMap;
+      shader.uniforms.uPebbleMap = this.uniforms.uPebbleMap;
+      shader.uniforms.uCliffMap = this.uniforms.uCliffMap;
 
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
           `#include <common>
+           attribute vec3 aBiomeMask;
            varying vec3 vTerrainWorldPos;
-           varying vec3 vTerrainWorldNormal;`
+           varying vec3 vTerrainWorldNormal;
+           varying vec3 vBiomeMask;`
         )
         .replace(
           '#include <worldpos_vertex>',
           `#include <worldpos_vertex>
            vec4 tWPos = modelMatrix * vec4(transformed, 1.0);
            vTerrainWorldPos = tWPos.xyz;
-           vTerrainWorldNormal = normalize(mat3(modelMatrix) * objectNormal);`
+           vTerrainWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
+           vBiomeMask = aBiomeMask;`
         );
 
       shader.fragmentShader = shader.fragmentShader
@@ -88,51 +102,69 @@ export class TerrainSystem {
            uniform float uAutumnAmount;
            uniform float uSpringAmount;
            uniform float uWetness;
-           uniform sampler2D uRockMap;
-           uniform sampler2D uDetailMap;
+           uniform sampler2D uGrassMap;
+           uniform sampler2D uForestMap;
+           uniform sampler2D uPebbleMap;
+           uniform sampler2D uCliffMap;
            varying vec3 vTerrainWorldPos;
-           varying vec3 vTerrainWorldNormal;`
+           varying vec3 vTerrainWorldNormal;
+           varying vec3 vBiomeMask;`
         )
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
-           vec2 detailUvA = vTerrainWorldPos.xz * 0.22;
-           vec2 detailUvB = vTerrainWorldPos.xz * 0.055 + vec2(0.31, 0.77);
-           vec3 detailTex = mix(texture2D(uDetailMap, detailUvA).rgb, texture2D(uDetailMap, detailUvB).rgb, 0.45);
-           vec3 rockTex = texture2D(uRockMap, vTerrainWorldPos.xz * 0.085).rgb;
-           vec3 rockSide = texture2D(uRockMap, vec2(vTerrainWorldPos.x + vTerrainWorldPos.z, vTerrainWorldPos.y * 1.3) * 0.08).rgb;
+           // Dual-scale world-space UVs prevent visible tiling across 1 km² plains
+           vec2 uvNear = vTerrainWorldPos.xz * 0.14;
+           vec2 uvFar  = vTerrainWorldPos.xz * 0.042 + vec2(0.31, 0.77);
 
-           // Rich tactile grass/soil micro detail blended into biome vertex colors
-           diffuseColor.rgb *= mix(vec3(0.76), detailTex * 1.44, 0.68);
+           vec3 grassTex  = mix(texture2D(uGrassMap, uvNear).rgb, texture2D(uGrassMap, uvFar).rgb, 0.42);
+           vec3 forestTex = mix(texture2D(uForestMap, uvNear * 1.15).rgb, texture2D(uForestMap, uvFar).rgb, 0.38);
+           vec3 pebbleTex = texture2D(uPebbleMap, vTerrainWorldPos.xz * 0.24).rgb;
 
-           // Steep cliff faces automatically turn into textured granite rock!
+           vec3 cliffTop  = texture2D(uCliffMap, vTerrainWorldPos.xz * 0.075).rgb;
+           vec3 cliffSide = texture2D(uCliffMap, vec2(vTerrainWorldPos.x * 0.7 + vTerrainWorldPos.z * 0.7, vTerrainWorldPos.y * 1.15) * 0.085).rgb;
+
+           float meadowW = vBiomeMask.x;
+           float bankW   = vBiomeMask.y;
+           float pathW   = vBiomeMask.z;
+
+           // Blend authentic CC0 ground layers harmoniously (avoid double-darkening linear sRGB multiply!)
+           vec3 groundCol = mix(forestTex * 1.18, grassTex * 1.32, meadowW);
+           groundCol = mix(groundCol, pebbleTex * 1.08, bankW);
+           groundCol = mix(groundCol, mix(forestTex, pebbleTex, 0.35) * vec3(1.22, 1.02, 0.72), pathW * 0.62);
+           vec3 lushTint = mix(vec3(0.92, 1.0, 0.88), diffuseColor.rgb * 1.85, 0.52);
+           diffuseColor.rgb = groundCol * lushTint;
+
+           // Steep cliff faces automatically turn into stratified CC0 granite rock!
            float slope = 1.0 - clamp(vTerrainWorldNormal.y, 0.0, 1.0);
-           float rockMask = smoothstep(0.18, 0.42, slope);
-           diffuseColor.rgb = mix(diffuseColor.rgb, mix(rockTex, rockSide, 0.55) * 0.92, rockMask);
+           float rockMask = smoothstep(0.18, 0.40, slope);
+           vec3 cliffCol = mix(cliffTop, cliffSide, 0.65) * 0.96;
+           diffuseColor.rgb = mix(diffuseColor.rgb, cliffCol, rockMask);
 
            // Autumn warm amber-leaf ground wash on gentle green ground
-           float greenArea = smoothstep(0.02, 0.18, diffuseColor.g - diffuseColor.b) * (1.0 - rockMask);
-           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.26, 0.95, 0.56), uAutumnAmount * greenArea * 0.65);
+           float greenArea = smoothstep(0.01, 0.14, diffuseColor.g - diffuseColor.b) * (1.0 - rockMask) * (1.0 - bankW * 0.8);
+           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.28, 0.94, 0.56), uAutumnAmount * greenArea * 0.65);
 
            // Spring lush sunlit vibrancy
-           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.03, 1.13, 0.95), uSpringAmount * greenArea * 0.55);
+           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.96, 1.16, 0.88), uSpringAmount * greenArea * 0.55);
 
            // Dynamic winter snow accumulation on upward-facing surfaces + highland peaks
            float elevSnow = smoothstep(14.0, 32.0, vTerrainWorldPos.y) * 0.25;
-           float upMask = smoothstep(0.56, 0.84, vTerrainWorldNormal.y);
+           float upMask = smoothstep(0.55, 0.84, vTerrainWorldNormal.y);
            float snowMask = clamp((uSnowAmount * 1.15 - 0.12 + elevSnow) * upMask, 0.0, 1.0);
            float noiseVar = sin(vTerrainWorldPos.x * 0.09) * cos(vTerrainWorldPos.z * 0.09) * 0.08;
            snowMask = smoothstep(0.08, 0.72, snowMask + noiseVar * uSnowAmount);
            vec3 snowCol = vec3(0.86, 0.91, 0.97);
            diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, snowMask);
 
-           // Rain wetness darkens terrain slightly
-           diffuseColor.rgb *= (1.0 - uWetness * 0.18);`
+           // Rain wetness darkens terrain slightly & sharpens wet river pebbles!
+           diffuseColor.rgb *= (1.0 - uWetness * 0.18 - bankW * 0.06);`
         )
         .replace(
           '#include <roughnessmap_fragment>',
           `#include <roughnessmap_fragment>
-           roughnessFactor = mix(roughnessFactor, 0.52, uWetness * 0.55);`
+           roughnessFactor = mix(roughnessFactor, 0.42, vBiomeMask.y * 0.52);
+           roughnessFactor = mix(roughnessFactor, 0.48, uWetness * 0.58);`
         );
     };
 
@@ -190,6 +222,7 @@ export class TerrainSystem {
     const positions = new Float32Array(vertsPerSide * vertsPerSide * 3);
     const normals = new Float32Array(vertsPerSide * vertsPerSide * 3);
     const colors = new Float32Array(vertsPerSide * vertsPerSide * 3);
+    const biomeMasks = new Float32Array(vertsPerSide * vertsPerSide * 3);
     const indices: number[] = [];
 
     let p = 0;
@@ -210,48 +243,65 @@ export class TerrainSystem {
         const patch = fbm2D(x * 0.03, z * 0.03, 3, 909);
         const pathF = getPathFactor(x, z);
         const wY = getWaterSurfaceHeight(x, z);
+        const clearingBoost = 1.0 - smoothstep(18, 65, Math.hypot(x - 6, z - 24));
 
-        let r = 0.24;
-        let g = 0.44;
-        let b = 0.16;
+        let r = 0.28;
+        let g = 0.56;
+        let b = 0.18;
+        let meadowW = clearingBoost;
+        let bankW = 0.0;
 
-        if (biome === 'meadow') {
-          r = 0.30 + patch * 0.12;
-          g = 0.50 + patch * 0.12;
-          b = 0.17 + patch * 0.05;
+        if (biome === 'meadow' || clearingBoost > 0.3) {
+          r = 0.34 + patch * 0.12;
+          g = 0.62 + patch * 0.12;
+          b = 0.20 + patch * 0.06;
+          meadowW = Math.max(meadowW, 0.92);
         } else if (biome === 'forest') {
-          r = 0.19 + patch * 0.09;
-          g = 0.38 + patch * 0.10;
-          b = 0.13 + patch * 0.04;
+          r = 0.24 + patch * 0.09;
+          g = 0.48 + patch * 0.10;
+          b = 0.16 + patch * 0.05;
+          meadowW = Math.max(meadowW, clamp(patch * 0.65, 0.2, 0.72));
         } else if (biome === 'highland') {
-          r = 0.28 + patch * 0.10;
-          g = 0.38 + patch * 0.08;
-          b = 0.19 + patch * 0.06;
+          r = 0.32 + patch * 0.10;
+          g = 0.46 + patch * 0.08;
+          b = 0.22 + patch * 0.06;
+          meadowW = Math.max(meadowW, 0.45);
         } else {
           // Sandy mossy pebble bank
-          r = 0.48 + patch * 0.10;
-          g = 0.43 + patch * 0.08;
-          b = 0.30 + patch * 0.06;
+          r = 0.56 + patch * 0.08;
+          g = 0.52 + patch * 0.08;
+          b = 0.40 + patch * 0.06;
+          bankW = 0.92;
         }
 
-        // Underwater riverbeds turn darker wet pebble/sand
+        // Smooth transition to pebble texture along wet shorelines and underwater riverbeds
+        if (wY !== null && y < wY + 1.35) {
+          bankW = Math.max(bankW, 1.0 - smoothstep(wY - 0.1, wY + 1.35, y));
+        }
+
+        // Underwater riverbeds turn slightly darker wet pebble
         if (wY !== null && y < wY) {
           const depthF = smoothstep(0, 2.2, wY - y);
-          r = r * (1 - depthF * 0.45) + 0.20 * depthF * 0.45;
-          g = g * (1 - depthF * 0.45) + 0.22 * depthF * 0.45;
-          b = b * (1 - depthF * 0.45) + 0.19 * depthF * 0.45;
+          r = r * (1 - depthF * 0.35) + 0.32 * depthF * 0.35;
+          g = g * (1 - depthF * 0.35) + 0.35 * depthF * 0.35;
+          b = b * (1 - depthF * 0.35) + 0.30 * depthF * 0.35;
+          bankW = 1.0;
         }
 
         // Subtle dirt exploration path
-        if (pathF > 0.01 && (wY === null || y > wY + 0.3)) {
-          r = r * (1 - pathF * 0.72) + 0.56 * pathF * 0.72;
-          g = g * (1 - pathF * 0.72) + 0.43 * pathF * 0.72;
-          b = b * (1 - pathF * 0.72) + 0.27 * pathF * 0.72;
+        const effectivePath = pathF > 0.01 && (wY === null || y > wY + 0.3) ? pathF : 0;
+        if (effectivePath > 0) {
+          r = r * (1 - effectivePath * 0.65) + 0.58 * effectivePath * 0.65;
+          g = g * (1 - effectivePath * 0.65) + 0.46 * effectivePath * 0.65;
+          b = b * (1 - effectivePath * 0.65) + 0.32 * effectivePath * 0.65;
         }
 
         colors[p] = r;
         colors[p + 1] = g;
         colors[p + 2] = b;
+        biomeMasks[p] = meadowW;
+        biomeMasks[p + 1] = bankW;
+        biomeMasks[p + 2] = effectivePath;
         p += 3;
       }
     }
@@ -269,6 +319,7 @@ export class TerrainSystem {
     geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geom.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
     geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geom.setAttribute('aBiomeMask', new THREE.BufferAttribute(biomeMasks, 3));
     geom.setIndex(indices);
     geom.computeBoundingSphere();
 

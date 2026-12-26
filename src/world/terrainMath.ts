@@ -137,8 +137,8 @@ export const POINTS_OF_INTEREST: PointOfInterest[] = [
     id: 'emerald_pool',
     name: 'Le Bassin d’Émeraude',
     subtitle: 'Les eaux calmes nées de la montagne',
-    x: -24,
-    z: -102,
+    x: -10,
+    z: -98,
     radius: 18,
     category: 'water',
   },
@@ -186,6 +186,69 @@ export const POINTS_OF_INTEREST: PointOfInterest[] = [
     z: 92,
     radius: 24,
     category: 'meadow',
+  },
+  {
+    id: 'travelers_camp',
+    name: 'Le Campement des Voyageurs',
+    subtitle: 'Braise douce et rondins face à la clairière',
+    x: 24,
+    z: 18,
+    radius: 14,
+    category: 'camp',
+  },
+  {
+    id: 'mossy_arch',
+    name: 'L’Arche Moussue',
+    subtitle: 'Vestige de pierre veillant sur le sentier des plaines',
+    x: -64,
+    z: 36,
+    radius: 16,
+    category: 'ruin',
+  },
+  {
+    id: 'chanterelle_trail',
+    name: 'Le Sentier des Chanterelles',
+    subtitle: 'Sous-bois doré entre mousse, souches et chênes centenaires',
+    x: -42,
+    z: -48,
+    radius: 16,
+    category: 'forest',
+  },
+  {
+    id: 'cascade_bench',
+    name: 'Le Banc de la Cascade',
+    subtitle: 'Refuge paisible face aux embruns de la Grande Cascade',
+    x: -4,
+    z: -124,
+    radius: 14,
+    category: 'vista',
+  },
+  {
+    id: 'willow_grove',
+    name: 'Le Bosquet des Saules',
+    subtitle: 'Rideaux de feuilles caressant la rive du grand lac',
+    x: 16,
+    z: 108,
+    radius: 18,
+    category: 'water',
+  },
+  {
+    id: 'lavender_meadow',
+    name: 'La Prairie aux Lavandes',
+    subtitle: 'Nappe mauve parfumée sous les érables dorés',
+    x: -102,
+    z: 128,
+    radius: 22,
+    category: 'meadow',
+  },
+  {
+    id: 'cypress_ridge',
+    name: 'La Crête des Cyprès',
+    subtitle: 'Belvédère alpin dominant toute la vallée d’Outa',
+    x: -158,
+    z: -162,
+    radius: 20,
+    category: 'vista',
   },
 ];
 
@@ -406,13 +469,33 @@ export function getPathFactor(x: number, z: number): number {
   ];
   const pathPts2: RiverSegmentPoint[] = [
     { x: 0, z: 32, width: 2.8, depth: 0, waterY: 0 },
-    { x: -42, z: 58, width: 2.6, depth: 0, waterY: 0 },
-    { x: -102, z: 82, width: 2.8, depth: 0, waterY: 0 },
+    { x: -34, z: 38, width: 2.6, depth: 0, waterY: 0 },
+    { x: -64, z: 36, width: 2.8, depth: 0, waterY: 0 },
+    { x: -102, z: 68, width: 2.8, depth: 0, waterY: 0 },
     { x: -135, z: 92, width: 3.2, depth: 0, waterY: 0 },
+  ];
+  const pathPts3: RiverSegmentPoint[] = [
+    { x: 0, z: 32, width: 2.4, depth: 0, waterY: 0 },
+    { x: 24, z: 18, width: 2.5, depth: 0, waterY: 0 },
+  ];
+  const pathPts4: RiverSegmentPoint[] = [
+    { x: 4, z: -2, width: 2.2, depth: 0, waterY: 0 },
+    { x: -42, z: -48, width: 2.3, depth: 0, waterY: 0 },
+    { x: -78, z: -28, width: 2.6, depth: 0, waterY: 0 },
+  ];
+  const pathPts5: RiverSegmentPoint[] = [
+    { x: -102, z: 128, width: 2.5, depth: 0, waterY: 0 },
+    { x: -135, z: 92, width: 2.6, depth: 0, waterY: 0 },
   ];
   const d1 = distToPolyline(x, z, pathPts);
   const d2 = distToPolyline(x, z, pathPts2);
+  const d3 = distToPolyline(x, z, pathPts3);
+  const d4 = distToPolyline(x, z, pathPts4);
+  const d5 = distToPolyline(x, z, pathPts5);
   const f1 = 1.0 - smoothstep(1.4, 3.6, d1.dist);
   const f2 = 1.0 - smoothstep(1.4, 3.6, d2.dist);
-  return Math.max(f1, f2);
+  const f3 = 1.0 - smoothstep(1.2, 3.2, d3.dist);
+  const f4 = 1.0 - smoothstep(1.2, 3.2, d4.dist);
+  const f5 = 1.0 - smoothstep(1.4, 3.6, d5.dist);
+  return Math.max(f1, f2, f3, f4, f5);
 }

@@ -34,10 +34,10 @@ function makeFoamRingTexture(size = 256): THREE.CanvasTexture {
   c.height = size;
   const ctx = c.getContext('2d')!;
   const cx = size / 2;
-  const g = ctx.createRadialGradient(cx, cx, size * 0.05, cx, cx, size * 0.49);
-  g.addColorStop(0, 'rgba(255,255,255,0.92)');
-  g.addColorStop(0.32, 'rgba(232,250,255,0.68)');
-  g.addColorStop(0.62, 'rgba(210,246,255,0.28)');
+  const g = ctx.createRadialGradient(cx, cx, size * 0.04, cx, cx, size * 0.49);
+  g.addColorStop(0, 'rgba(255,255,255,0.95)');
+  g.addColorStop(0.28, 'rgba(232,250,255,0.72)');
+  g.addColorStop(0.58, 'rgba(210,246,255,0.32)');
   g.addColorStop(0.84, 'rgba(255,255,255,0.12)');
   g.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = g;
@@ -47,67 +47,115 @@ function makeFoamRingTexture(size = 256): THREE.CanvasTexture {
   return tex;
 }
 
+function makeRippleRingTexture(size = 128): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const cx = size / 2;
+  ctx.clearRect(0, 0, size, size);
+  for (const [r, w, a] of [
+    [size * 0.25, 2.5, 0.35],
+    [size * 0.38, 3.2, 0.55],
+    [size * 0.45, 2.0, 0.22],
+  ]) {
+    ctx.beginPath();
+    ctx.arc(cx, cx, r, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(235, 252, 255, ${a})`;
+    ctx.lineWidth = w;
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+interface WaterUniformSet {
+  uTime: { value: number };
+  uNormalMap: { value: THREE.Texture };
+  uCausticsMap: { value: THREE.Texture };
+  uPebbleMap: { value: THREE.Texture };
+  uHeightMap: { value: THREE.DataTexture };
+  uSunDir: { value: THREE.Vector3 };
+  uSunColor: { value: THREE.Color };
+  uSkyHorizon: { value: THREE.Color };
+  uSkyZenith: { value: THREE.Color };
+  uWindDir: { value: THREE.Vector2 };
+  uFlowBias: { value: THREE.Vector2 };
+  uWindStrength: { value: number };
+  uSnowAmount: { value: number };
+  uWaterY: { value: number };
+  uPlayerPos: { value: THREE.Vector3 };
+  uPlayerInWater: { value: number };
+  uFogColor: { value: THREE.Color };
+  uFogDensity: { value: number };
+}
+
 export class WaterSystem {
   public readonly group = new THREE.Group();
-  private waterUniforms: {
-    uTime: { value: number };
-    uNormalMap: { value: THREE.Texture };
-    uHeightMap: { value: THREE.DataTexture };
-    uSunDir: { value: THREE.Vector3 };
-    uSunColor: { value: THREE.Color };
-    uSkyHorizon: { value: THREE.Color };
-    uSkyZenith: { value: THREE.Color };
-    uWindDir: { value: THREE.Vector2 };
-    uWindStrength: { value: number };
-    uSnowAmount: { value: number };
-    uWaterY: { value: number };
-    uFogColor: { value: THREE.Color };
-    uFogDensity: { value: number };
-  }[];
+  private waterUniforms: WaterUniformSet[] = [];
   private wfUniforms: {
     uTime: { value: number };
     uFoamTex: { value: THREE.Texture };
+    uCausticsMap: { value: THREE.Texture };
     uSunColor: { value: THREE.Color };
     uFogColor: { value: THREE.Color };
     uFogDensity: { value: number };
   };
   private mistPoints: THREE.Points[] = [];
   private mistData: { base: THREE.Vector3; width: number; seeds: Float32Array; vel: Float32Array }[] = [];
+  private lilyRipples: { mesh: THREE.Mesh; phase: number; baseScale: number }[] = [];
   private softMistTex: THREE.CanvasTexture;
   private foamRingTex: THREE.CanvasTexture;
+  private rippleRingTex: THREE.CanvasTexture;
 
   constructor(heightTexture: THREE.DataTexture) {
     this.group.name = 'Water_And_Waterfalls';
-    this.waterUniforms = [];
-    this.softMistTex = makeSoftCircleTexture(128, 0.58);
+    this.softMistTex = makeSoftCircleTexture(128, 0.56);
     this.foamRingTex = makeFoamRingTexture(256);
+    this.rippleRingTex = makeRippleRingTexture(128);
 
     const loader = new THREE.TextureLoader();
     const normalMap = loader.load('./textures/water_normal.png');
     normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
 
+    const causticsMap = loader.load('./textures/water_caustics.jpg');
+    causticsMap.wrapS = causticsMap.wrapT = THREE.RepeatWrapping;
+
+    const pebbleMap = loader.load('./textures/cc0_pebbles_albedo.jpg');
+    pebbleMap.wrapS = pebbleMap.wrapT = THREE.RepeatWrapping;
+    pebbleMap.colorSpace = THREE.SRGBColorSpace;
+
     const foamTex = loader.load('./textures/waterfall_foam.jpg');
     foamTex.wrapS = foamTex.wrapT = THREE.RepeatWrapping;
 
     const planes = [
-      { cx: -75, cz: -206, w: 145, d: 138, y: WATER_Y_UPPER },
-      { cx: 36, cz: -76, w: 196, d: 124, y: WATER_Y_MID },
-      { cx: -40, cz: 165, w: 560, d: 400, y: WATER_Y_LOW },
+      // Upper alpine stream flowing SE toward Grand Cascade
+      { cx: -75, cz: -206, w: 145, d: 138, y: WATER_Y_UPPER, flow: new THREE.Vector2(0.45, 0.9) },
+      // Middle emerald river flowing E toward Fern Cascade
+      { cx: 36, cz: -76, w: 196, d: 124, y: WATER_Y_MID, flow: new THREE.Vector2(0.88, 0.42) },
+      // Lower Crystal Meadow Lake & valley river flowing gently SW
+      { cx: -40, cz: 165, w: 560, d: 400, y: WATER_Y_LOW, flow: new THREE.Vector2(-0.55, 0.55) },
     ];
 
     for (const p of planes) {
-      const uniforms = {
+      const uniforms: WaterUniformSet = {
         uTime: { value: 0 },
         uNormalMap: { value: normalMap },
+        uCausticsMap: { value: causticsMap },
+        uPebbleMap: { value: pebbleMap },
         uHeightMap: { value: heightTexture },
         uSunDir: { value: new THREE.Vector3(0.45, 0.72, -0.52) },
         uSunColor: { value: new THREE.Color(0xfff1cc) },
         uSkyHorizon: { value: new THREE.Color(0xcde6ff) },
         uSkyZenith: { value: new THREE.Color(0x2f7be0) },
         uWindDir: { value: new THREE.Vector2(1, 0.3) },
+        uFlowBias: { value: p.flow.clone().normalize() },
         uWindStrength: { value: 0.5 },
         uSnowAmount: { value: 0 },
         uWaterY: { value: p.y },
+        uPlayerPos: { value: new THREE.Vector3() },
+        uPlayerInWater: { value: 0 },
         uFogColor: { value: new THREE.Color(0xcde6ff) },
         uFogDensity: { value: 0.00145 },
       };
@@ -116,14 +164,15 @@ export class WaterSystem {
       const mat = new THREE.ShaderMaterial({
         transparent: true,
         depthWrite: false,
-        uniforms,
+        uniforms: uniforms as unknown as Record<string, THREE.IUniform>,
         vertexShader: /* glsl */ `
           varying vec3 vWorldPos;
           uniform float uTime;
           uniform float uWindStrength;
           void main() {
             vec4 wp = modelMatrix * vec4(position, 1.0);
-            wp.y += (sin(wp.x * 0.25 + uTime * 1.4) + cos(wp.z * 0.31 - uTime * 1.1)) * 0.03 * (0.6 + uWindStrength * 0.5);
+            float w = 0.026 * (0.65 + uWindStrength * 0.55);
+            wp.y += (sin(wp.x * 0.24 + uTime * 1.45) + cos(wp.z * 0.29 - uTime * 1.15) + 0.45 * sin((wp.x + wp.z) * 0.42 + uTime * 2.1)) * w;
             vWorldPos = wp.xyz;
             gl_Position = projectionMatrix * viewMatrix * wp;
           }
@@ -131,15 +180,20 @@ export class WaterSystem {
         fragmentShader: /* glsl */ `
           uniform float uTime;
           uniform sampler2D uNormalMap;
+          uniform sampler2D uCausticsMap;
+          uniform sampler2D uPebbleMap;
           uniform sampler2D uHeightMap;
           uniform vec3 uSunDir;
           uniform vec3 uSunColor;
           uniform vec3 uSkyHorizon;
           uniform vec3 uSkyZenith;
           uniform vec2 uWindDir;
+          uniform vec2 uFlowBias;
           uniform float uWindStrength;
           uniform float uSnowAmount;
           uniform float uWaterY;
+          uniform vec3 uPlayerPos;
+          uniform float uPlayerInWater;
           uniform vec3 uFogColor;
           uniform float uFogDensity;
           varying vec3 vWorldPos;
@@ -147,7 +201,6 @@ export class WaterSystem {
           float sampleTerrainH(vec2 xz) {
             vec2 uv = (xz + ${WORLD_HALF.toFixed(1)}) / ${WORLD_SIZE.toFixed(1)};
             vec4 enc = texture2D(uHeightMap, clamp(uv, 0.0, 1.0));
-            // Fix: Three.js RGBA DataTexture normalizes bytes to [0..1], so decode via 65280 & 255!
             float val = (enc.r * 255.0 * 256.0 + enc.g * 255.0) / 65535.0;
             return val * 140.0 - 20.0;
           }
@@ -157,62 +210,94 @@ export class WaterSystem {
             float depth = uWaterY - bedY;
             if (depth <= 0.0) discard;
 
-            // Dual scrolling tangent-space wave normal maps (crisp sunlit ripples)
-            vec2 flow = normalize(uWindDir + vec2(0.28, 0.14));
-            vec2 uv1 = vWorldPos.xz * 0.085 + flow * uTime * (0.048 + uWindStrength * 0.032);
-            vec2 uv2 = vWorldPos.xz * 0.145 - vec2(flow.y, -flow.x) * uTime * 0.04 + vec2(0.37, 0.71);
+            // Combine downstream river flow with wind direction across 3 wave octaves
+            vec2 flow = normalize(uFlowBias * 0.72 + uWindDir * 0.45);
+            vec2 crossF = vec2(-flow.y, flow.x);
+            float spd = 0.045 + uWindStrength * 0.032;
+
+            vec2 uv1 = vWorldPos.xz * 0.072 + flow * uTime * spd;
+            vec2 uv2 = vWorldPos.xz * 0.135 - crossF * uTime * (spd * 0.82) + vec2(0.37, 0.71);
+            vec2 uv3 = vWorldPos.xz * 0.240 + (flow * 0.6 - crossF * 0.6) * uTime * 0.068;
+
             vec3 n1 = texture2D(uNormalMap, uv1).rgb * 2.0 - 1.0;
             vec3 n2 = texture2D(uNormalMap, uv2).rgb * 2.0 - 1.0;
-            vec3 n = normalize(vec3((n1.x + n2.x) * 0.36, 1.0, (n1.y + n2.y) * 0.36));
+            vec3 n3 = texture2D(uNormalMap, uv3).rgb * 2.0 - 1.0;
+            vec3 n = normalize(vec3((n1.x + n2.x * 0.8 + n3.x * 0.45) * 0.34, 1.0, (n1.y + n2.y * 0.8 + n3.y * 0.45) * 0.34));
+
+            // Dynamic concentric player ripple ring perturbation when wading/swimming!
+            float playerDist = length(vWorldPos.xz - uPlayerPos.xz);
+            float rippleBoost = 0.0;
+            if (uPlayerInWater > 0.05 && playerDist < 9.5) {
+              float ringFade = (1.0 - smoothstep(0.6, 9.5, playerDist)) * uPlayerInWater;
+              float ring = sin(playerDist * 5.2 - uTime * 6.8) * ringFade;
+              vec2 rDir = normalize(vWorldPos.xz - uPlayerPos.xz + vec2(0.0001));
+              n = normalize(n + vec3(rDir.x * ring * 0.32, 0.0, rDir.y * ring * 0.32));
+              rippleBoost = max(0.0, ring) * smoothstep(3.5, 0.5, playerDist) * 0.45;
+            }
 
             vec3 V = normalize(cameraPosition - vWorldPos);
             float NoV = clamp(dot(n, V), 0.0, 1.0);
-            float fresnel = pow(1.0 - NoV, 3.2);
+            float fresnel = pow(1.0 - NoV, 3.3);
 
-            // Vibrant crystal-clear Pixar turquoise shallows -> rich emerald-teal deep water!
+            // Real CC0 pebbled riverbed subtly refracted through crystal shallows!
+            vec2 refrUv = vWorldPos.xz * 0.25 + n.xz * (0.04 + smoothstep(0.0, 1.5, depth) * 0.10);
+            vec3 pebbleBed = texture2D(uPebbleMap, refrUv).rgb;
+
+            // Dual animated Voronoi caustics projected across shallow riverbed
+            vec2 cUvA = vWorldPos.xz * 0.16 + flow * uTime * 0.045 + n.xz * 0.18;
+            vec2 cUvB = vWorldPos.xz * 0.23 - crossF * uTime * 0.036 + vec2(0.42, 0.19) + n.zx * 0.14;
+            float cA = texture2D(uCausticsMap, cUvA).r;
+            float cB = texture2D(uCausticsMap, cUvB).r;
+            float caustics = pow(clamp(min(cA, cB) * 1.45 + (cA + cB) * 0.35, 0.0, 1.0), 1.85);
+            float causticFade = 1.0 - smoothstep(0.0, 2.8, depth);
+
+            // Rich Pixar-realistic depth absorption: crystal aquamarine -> emerald -> deep sapphire
             vec3 shallowCol = mix(vec3(0.22, 0.80, 0.74), vec3(0.58, 0.82, 0.90), uSnowAmount * 0.65);
-            vec3 midCol = mix(vec3(0.08, 0.56, 0.60), vec3(0.30, 0.58, 0.70), uSnowAmount * 0.60);
-            vec3 deepCol = mix(vec3(0.04, 0.28, 0.40), vec3(0.16, 0.34, 0.48), uSnowAmount * 0.55);
+            vec3 midCol     = mix(vec3(0.07, 0.52, 0.58), vec3(0.28, 0.56, 0.70), uSnowAmount * 0.60);
+            vec3 deepCol    = mix(vec3(0.03, 0.24, 0.38), vec3(0.15, 0.33, 0.48), uSnowAmount * 0.55);
 
-            vec3 waterCol = mix(shallowCol, midCol, smoothstep(0.0, 1.4, depth));
-            waterCol = mix(waterCol, deepCol, smoothstep(1.2, 3.8, depth));
+            vec3 waterCol = mix(shallowCol, midCol, smoothstep(0.0, 1.45, depth));
+            waterCol = mix(waterCol, deepCol, smoothstep(1.3, 4.1, depth));
 
-            // Dynamic Fresnel reflection of the live sky dome
+            // Blend visible refracted pebbles + shimmering caustics in shallow water
+            float bedVis = (1.0 - smoothstep(0.05, 1.9, depth)) * (1.0 - uSnowAmount * 0.75);
+            vec3 refrCol = mix(pebbleBed * vec3(0.75, 0.96, 0.92), waterCol, 0.45);
+            refrCol += vec3(0.32, 0.56, 0.52) * caustics * causticFade * 0.68;
+            waterCol = mix(waterCol, refrCol, bedVis * 0.78);
+            waterCol += vec3(0.18, 0.32, 0.30) * caustics * causticFade * 0.35;
+
+            // Dynamic Fresnel reflection of the live sky dome + subtle sun bloom
             vec3 R = reflect(-V, n);
-            vec3 skyRefl = mix(uSkyHorizon, uSkyZenith, clamp(R.y * 1.45, 0.0, 1.0));
-            vec3 col = mix(waterCol, skyRefl, clamp(fresnel * 0.66 + 0.05, 0.0, 0.80));
+            vec3 skyRefl = mix(uSkyHorizon, uSkyZenith, clamp(R.y * 1.42, 0.0, 1.0));
+            vec3 col = mix(waterCol, skyRefl, clamp(fresnel * 0.72 + 0.06, 0.0, 0.84));
 
-            // Subtle caustics shimmer on shallow riverbeds!
-            float caustic = pow(max(0.0, sin((vWorldPos.x * 1.4 + n1.x * 4.0) + uTime * 2.1) * cos((vWorldPos.z * 1.3 + n2.y * 4.0) - uTime * 1.7)), 3.0);
-            col += vec3(0.25, 0.42, 0.38) * caustic * (1.0 - smoothstep(0.0, 2.2, depth)) * 0.45;
-
-            // Sparkling sun/moon specular glitter!
+            // Crisp solar specular glitter + warm sheen
             vec3 L = normalize(uSunDir);
             vec3 H = normalize(L + V);
-            float spec = pow(max(dot(n, H), 0.0), 150.0);
-            float specSoft = pow(max(dot(n, H), 0.0), 24.0) * 0.16;
-            col += uSunColor * (spec * 1.75 + specSoft);
+            float specTight = pow(max(dot(n, H), 0.0), 190.0);
+            float specSoft = pow(max(dot(n, H), 0.0), 26.0) * 0.18;
+            col += uSunColor * (specTight * 2.1 + specSoft);
 
-            // Animated shoreline & shallow rock white foam!
-            float foamWave = sin(depth * 13.0 - uTime * 2.8 + (n1.x + n2.y) * 2.8) * 0.5 + 0.5;
-            float shoreBand = 1.0 - smoothstep(0.0, 1.05, depth);
-            float shoreFoam = shoreBand * smoothstep(0.22, 0.82, foamWave + 0.30 * (1.0 - depth));
-            float frostEdge = uSnowAmount * (1.0 - smoothstep(0.0, 1.4, depth)) * 0.72;
-            col = mix(col, vec3(0.94, 0.98, 1.0), clamp(shoreFoam * 0.82 + frostEdge, 0.0, 0.94));
+            // Animated lacy shoreline foam + winter frost edge + player wake ring
+            float foamWave = sin(depth * 18.0 - uTime * 3.1 + (n1.x + n2.y) * 3.4) * 0.5 + 0.5;
+            float shoreBand = 1.0 - smoothstep(0.0, 0.52, depth);
+            float shoreFoam = shoreBand * smoothstep(0.32, 0.85, foamWave + 0.24 * (1.0 - min(depth * 2.0, 1.0)));
+            float frostEdge = uSnowAmount * (1.0 - smoothstep(0.0, 1.35, depth)) * 0.70;
+            col = mix(col, vec3(0.95, 0.99, 1.0), clamp(shoreFoam * 0.58 + frostEdge + rippleBoost, 0.0, 0.92));
 
-            // Exponential fog match
+            // Subtle exponential fog match
             float dist = length(vWorldPos - cameraPosition);
             float fogF = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
             col = mix(col, uFogColor, clamp(fogF, 0.0, 1.0));
 
-            // Translucent shallow banks showing real pebbled riverbed underneath!
-            float alpha = clamp(smoothstep(0.0, 0.85, depth) * 0.86 + fresnel * 0.22 + shoreFoam * 0.42, 0.0, 0.96);
+            // Crystal-clear transparent edge fading smoothly onto wet pebbles!
+            float alpha = clamp(smoothstep(0.0, 0.55, depth) * 0.82 + fresnel * 0.26 + shoreFoam * 0.34 + rippleBoost * 0.45, 0.0, 0.96);
             gl_FragColor = vec4(col, alpha);
           }
         `,
       });
 
-      const geom = new THREE.PlaneGeometry(p.w, p.d, 28, 28);
+      const geom = new THREE.PlaneGeometry(p.w, p.d, 36, 36);
       geom.rotateX(-Math.PI / 2);
       const mesh = new THREE.Mesh(geom, mat);
       mesh.position.set(p.cx, p.y, p.cz);
@@ -223,6 +308,7 @@ export class WaterSystem {
     this.wfUniforms = {
       uTime: { value: 0 },
       uFoamTex: { value: foamTex },
+      uCausticsMap: { value: causticsMap },
       uSunColor: { value: new THREE.Color(0xfff1cc) },
       uFogColor: { value: new THREE.Color(0xcde6ff) },
       uFogDensity: { value: 0.00145 },
@@ -234,119 +320,145 @@ export class WaterSystem {
   }
 
   private buildWaterfall(wf: WaterfallSpec): void {
-    const segsU = 16;
-    const segsV = 20;
+    const segsU = 18;
+    const segsV = 24;
     const dir = new THREE.Vector2(wf.botX - wf.topX, wf.botZ - wf.topZ).normalize();
     const right = new THREE.Vector2(-dir.y, dir.x);
 
-    const positions: number[] = [];
-    const uvs: number[] = [];
-    const indices: number[] = [];
+    const buildSheet = (widthMult: number, bulgeOffset: number, speedOffset: number, opacityMult: number) => {
+      const positions: number[] = [];
+      const uvs: number[] = [];
+      const indices: number[] = [];
 
-    for (let iv = 0; iv <= segsV; iv++) {
-      const v = iv / segsV;
-      const fwd = Math.pow(v, 0.65);
-      const drop = Math.pow(v, 1.72);
-      const cx = THREE.MathUtils.lerp(wf.topX, wf.botX, fwd);
-      const cz = THREE.MathUtils.lerp(wf.topZ, wf.botZ, fwd);
-      const cy = THREE.MathUtils.lerp(wf.topY + 0.15, wf.botY - 0.25, drop);
-      const wHere = wf.width * (1.0 + v * 0.28);
+      for (let iv = 0; iv <= segsV; iv++) {
+        const v = iv / segsV;
+        const fwd = Math.pow(v, 0.65);
+        const drop = Math.pow(v, 1.72);
+        const cx = THREE.MathUtils.lerp(wf.topX, wf.botX, fwd);
+        const cz = THREE.MathUtils.lerp(wf.topZ, wf.botZ, fwd);
+        const cy = THREE.MathUtils.lerp(wf.topY + 0.16, wf.botY - 0.25, drop);
+        const wHere = wf.width * widthMult * (1.0 + v * 0.28);
 
-      for (let iu = 0; iu <= segsU; iu++) {
-        const u = iu / segsU;
-        const side = (u - 0.5) * wHere;
-        const bulge = Math.sin(u * Math.PI) * 0.52 * Math.sin(v * Math.PI);
-        positions.push(cx + right.x * side + dir.x * bulge, cy, cz + right.y * side + dir.y * bulge);
-        uvs.push(u, v);
-      }
-    }
-
-    for (let iv = 0; iv < segsV; iv++) {
-      for (let iu = 0; iu < segsU; iu++) {
-        const a = iv * (segsU + 1) + iu;
-        const b = a + 1;
-        const c = a + (segsU + 1);
-        const d = c + 1;
-        indices.push(a, c, b, b, c, d);
-      }
-    }
-
-    const geom = new THREE.BufferGeometry();
-    geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    geom.setIndex(indices);
-    geom.computeVertexNormals();
-
-    const mat = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      uniforms: this.wfUniforms,
-      vertexShader: /* glsl */ `
-        varying vec2 vUv;
-        varying vec3 vWorldPos;
-        void main() {
-          vUv = uv;
-          vec4 wp = modelMatrix * vec4(position, 1.0);
-          vWorldPos = wp.xyz;
-          gl_Position = projectionMatrix * viewMatrix * wp;
+        for (let iu = 0; iu <= segsU; iu++) {
+          const u = iu / segsU;
+          const side = (u - 0.5) * wHere;
+          const bulge = (Math.sin(u * Math.PI) * 0.52 + bulgeOffset) * Math.sin(v * Math.PI);
+          positions.push(cx + right.x * side + dir.x * bulge, cy, cz + right.y * side + dir.y * bulge);
+          uvs.push(u, v);
         }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform float uTime;
-        uniform sampler2D uFoamTex;
-        uniform vec3 uSunColor;
-        uniform vec3 uFogColor;
-        uniform float uFogDensity;
-        varying vec2 vUv;
-        varying vec3 vWorldPos;
+      }
 
-        void main() {
-          float f1 = texture2D(uFoamTex, vec2(vUv.x * 1.4, vUv.y * 1.8 - uTime * 1.35)).r;
-          float f2 = texture2D(uFoamTex, vec2(vUv.x * 2.3 + 0.3, vUv.y * 2.6 - uTime * 1.95)).r;
-          float foam = clamp(f1 * 0.65 + f2 * 0.65, 0.0, 1.0);
-
-          vec3 core = vec3(0.18, 0.78, 0.80);
-          vec3 white = mix(vec3(0.95, 0.99, 1.0), uSunColor, 0.14);
-          float crest = smoothstep(0.0, 0.14, 1.0 - vUv.y) * 0.4;
-          float splash = smoothstep(0.75, 1.0, vUv.y) * 0.85;
-          vec3 col = mix(core, white, clamp(foam * 0.82 + crest + splash, 0.0, 1.0));
-
-          float edgeFade = smoothstep(0.0, 0.16, vUv.x) * smoothstep(0.0, 0.16, 1.0 - vUv.x);
-          float dist = length(vWorldPos - cameraPosition);
-          float fogF = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
-          col = mix(col, uFogColor, clamp(fogF, 0.0, 1.0));
-
-          float alpha = edgeFade * clamp(0.72 + foam * 0.25 + splash * 0.2, 0.0, 0.96);
-          gl_FragColor = vec4(col, alpha);
+      for (let iv = 0; iv < segsV; iv++) {
+        for (let iu = 0; iu < segsU; iu++) {
+          const a = iv * (segsU + 1) + iu;
+          const b = a + 1;
+          const c = a + (segsU + 1);
+          const d = c + 1;
+          indices.push(a, c, b, b, c, d);
         }
-      `,
-    });
+      }
 
-    const mesh = new THREE.Mesh(geom, mat);
-    mesh.renderOrder = 3;
-    this.group.add(mesh);
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geom.setIndex(indices);
+      geom.computeVertexNormals();
 
-    // Soft radial-sprite billowing splash mist (ZERO squares!)
-    const count = 85;
+      const mat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        uniforms: {
+          ...this.wfUniforms,
+          uSpeedOff: { value: speedOffset },
+          uOpacityMult: { value: opacityMult },
+        },
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          varying vec3 vWorldPos;
+          void main() {
+            vUv = uv;
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform float uTime;
+          uniform float uSpeedOff;
+          uniform float uOpacityMult;
+          uniform sampler2D uFoamTex;
+          uniform sampler2D uCausticsMap;
+          uniform vec3 uSunColor;
+          uniform vec3 uFogColor;
+          uniform float uFogDensity;
+          varying vec2 vUv;
+          varying vec3 vWorldPos;
+
+          void main() {
+            float spd = 1.38 + uSpeedOff;
+            float f1 = texture2D(uFoamTex, vec2(vUv.x * 1.45, vUv.y * 1.85 - uTime * spd)).r;
+            float f2 = texture2D(uFoamTex, vec2(vUv.x * 2.5 + 0.3, vUv.y * 2.8 - uTime * (spd + 0.65))).r;
+            float c1 = texture2D(uCausticsMap, vec2(vUv.x * 2.2, vUv.y * 2.1 - uTime * 1.15)).r;
+            float foam = clamp(f1 * 0.56 + f2 * 0.52 + c1 * 0.25, 0.0, 1.0);
+
+            vec3 core = vec3(0.14, 0.74, 0.80);
+            vec3 white = mix(vec3(0.96, 0.99, 1.0), uSunColor, 0.14);
+            float crest = smoothstep(0.0, 0.14, 1.0 - vUv.y) * 0.65;
+            float splash = smoothstep(0.72, 1.0, vUv.y) * 0.92;
+            vec3 col = mix(core, white, clamp(foam * 0.86 + crest + splash, 0.0, 1.0));
+
+            float edgeFade = smoothstep(0.0, 0.17, vUv.x) * smoothstep(0.0, 0.17, 1.0 - vUv.x);
+            float dist = length(vWorldPos - cameraPosition);
+            float fogF = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
+            col = mix(col, uFogColor, clamp(fogF, 0.0, 1.0));
+
+            float alpha = edgeFade * clamp((0.66 + foam * 0.28 + splash * 0.24) * uOpacityMult, 0.0, 0.95);
+            gl_FragColor = vec4(col, alpha);
+          }
+        `,
+      });
+
+      const mesh = new THREE.Mesh(geom, mat);
+      mesh.renderOrder = 3;
+      this.group.add(mesh);
+    };
+
+    // Dual-layer volumetric-looking rushing cascade (dense turquoise core + wispy outer spray)
+    buildSheet(1.0, 0.0, 0.0, 0.96);
+    buildSheet(1.12, 0.42, 0.35, 0.54);
+
+    // Top crest boiling foam pad at waterfall lip
+    const crestRing = new THREE.Mesh(
+      new THREE.PlaneGeometry(wf.width * 1.35, 5.4),
+      new THREE.MeshBasicMaterial({ map: this.foamRingTex, transparent: true, opacity: 0.78, depthWrite: false })
+    );
+    crestRing.rotation.x = -Math.PI / 2;
+    crestRing.position.set(wf.topX, wf.topY + 0.09, wf.topZ);
+    crestRing.rotation.z = Math.atan2(dir.x, dir.y);
+    crestRing.renderOrder = 3;
+    this.group.add(crestRing);
+
+    // Plunge pool billowing soft mist sprites (ZERO square edges!)
+    const count = 110;
     const pos = new Float32Array(count * 3);
     const seeds = new Float32Array(count);
     const vel = new Float32Array(count);
     for (let i = 0; i < count; i++) {
       seeds[i] = Math.random();
-      vel[i] = 0.28 + Math.random() * 0.48;
-      pos[i * 3] = wf.botX + (Math.random() - 0.5) * wf.width * 1.45;
-      pos[i * 3 + 1] = wf.botY + Math.random() * 5.8;
-      pos[i * 3 + 2] = wf.botZ + (Math.random() - 0.5) * 6.5;
+      vel[i] = 0.26 + Math.random() * 0.46;
+      pos[i * 3] = wf.botX + (Math.random() - 0.5) * wf.width * 1.55;
+      pos[i * 3 + 1] = wf.botY + Math.random() * 6.4;
+      pos[i * 3 + 2] = wf.botZ + (Math.random() - 0.5) * 7.2;
     }
     const mg = new THREE.BufferGeometry();
     mg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     const mm = new THREE.PointsMaterial({
       map: this.softMistTex,
       color: 0xf4fbff,
-      size: 6.2,
+      size: 6.8,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.44,
       depthWrite: false,
     });
     const pts = new THREE.Points(mg, mm);
@@ -355,10 +467,10 @@ export class WaterSystem {
     this.mistPoints.push(pts);
     this.mistData.push({ base: new THREE.Vector3(wf.botX, wf.botY, wf.botZ), width: wf.width, seeds, vel });
 
-    // Soft feathered foam boil disc (ZERO hard circular edge!)
+    // Soft feathered plunge pool foam boil disc
     const ring = new THREE.Mesh(
-      new THREE.PlaneGeometry(wf.width * 2.1, wf.width * 1.85),
-      new THREE.MeshBasicMaterial({ map: this.foamRingTex, transparent: true, opacity: 0.85, depthWrite: false })
+      new THREE.PlaneGeometry(wf.width * 2.35, wf.width * 2.05),
+      new THREE.MeshBasicMaterial({ map: this.foamRingTex, transparent: true, opacity: 0.88, depthWrite: false })
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(wf.botX, wf.botY + 0.08, wf.botZ + 1.4);
@@ -366,7 +478,36 @@ export class WaterSystem {
     this.group.add(ring);
   }
 
-  public update(dt: number, elapsed: number, sky: SkyColors, state: WorldState, fogDensity: number): void {
+  /** Add subtle expanding concentric ripple rings around blooming lilies on the lake */
+  public addLilyRipples(positions: THREE.Vector3[]): void {
+    const geom = new THREE.PlaneGeometry(2.1, 2.1);
+    geom.rotateX(-Math.PI / 2);
+    const max = Math.min(positions.length, 24);
+    for (let i = 0; i < max; i++) {
+      const p = positions[i];
+      const mat = new THREE.MeshBasicMaterial({
+        map: this.rippleRingTex,
+        transparent: true,
+        opacity: 0.25,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(geom, mat);
+      mesh.position.set(p.x, p.y + 0.03, p.z);
+      mesh.renderOrder = 3;
+      this.group.add(mesh);
+      this.lilyRipples.push({ mesh, phase: i * 0.65, baseScale: 0.9 + (i % 3) * 0.22 });
+    }
+  }
+
+  public update(
+    dt: number,
+    elapsed: number,
+    sky: SkyColors,
+    state: WorldState,
+    fogDensity: number,
+    playerPos?: THREE.Vector3,
+    playerInWater = 0
+  ): void {
     const wx = Math.cos(state.windAngle);
     const wz = Math.sin(state.windAngle);
     for (const u of this.waterUniforms) {
@@ -380,6 +521,8 @@ export class WaterSystem {
       u.uSnowAmount.value = state.snowAmount;
       u.uFogColor.value.copy(sky.fogColor);
       u.uFogDensity.value = fogDensity;
+      if (playerPos) u.uPlayerPos.value.copy(playerPos);
+      u.uPlayerInWater.value = playerInWater;
     }
 
     this.wfUniforms.uTime.value = elapsed;
@@ -387,17 +530,25 @@ export class WaterSystem {
     this.wfUniforms.uFogColor.value.copy(sky.fogColor);
     this.wfUniforms.uFogDensity.value = fogDensity;
 
+    // Gentle expanding ripple pulses under lotus lilies
+    for (const r of this.lilyRipples) {
+      const cycle = ((elapsed * 0.35 + r.phase) % 1.0);
+      const s = r.baseScale * (0.78 + cycle * 0.95);
+      r.mesh.scale.setScalar(s);
+      (r.mesh.material as THREE.MeshBasicMaterial).opacity = Math.sin(cycle * Math.PI) * 0.28 * (1.0 - state.snowAmount * 0.8);
+    }
+
     for (let k = 0; k < this.mistPoints.length; k++) {
       const attr = this.mistPoints[k].geometry.getAttribute('position') as THREE.BufferAttribute;
       const d = this.mistData[k];
       for (let i = 0; i < d.seeds.length; i++) {
-        let y = attr.getY(i) + d.vel[i] * dt * 4.2;
-        let x = attr.getX(i) + wx * dt * 1.1;
-        let z = attr.getZ(i) + wz * dt * 1.1;
-        if (y > d.base.y + 6.4) {
+        let y = attr.getY(i) + d.vel[i] * dt * 4.4;
+        let x = attr.getX(i) + wx * dt * 1.15;
+        let z = attr.getZ(i) + wz * dt * 1.15;
+        if (y > d.base.y + 6.8) {
           y = d.base.y + 0.1;
-          x = d.base.x + (Math.sin(i * 12.7 + elapsed) * 0.5) * d.width * 1.25;
-          z = d.base.z + (Math.cos(i * 7.3 + elapsed) * 0.5) * 6.5;
+          x = d.base.x + (Math.sin(i * 12.7 + elapsed) * 0.5) * d.width * 1.3;
+          z = d.base.z + (Math.cos(i * 7.3 + elapsed) * 0.5) * 6.8;
         }
         attr.setXYZ(i, x, y, z);
       }

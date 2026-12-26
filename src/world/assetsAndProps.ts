@@ -11,7 +11,7 @@ import {
   POINTS_OF_INTEREST,
   WATER_Y_LOW,
 } from './terrainMath';
-import { seededRng, fbm2D, clamp, lerp } from '../core/noise';
+import { seededRng, fbm2D } from '../core/noise';
 import type { ColliderCircle, QualityPreset, WorldState } from '../core/types';
 
 interface MeshPart {
@@ -20,25 +20,51 @@ interface MeshPart {
   name: string;
   isFoliage: boolean;
   isPine: boolean;
+  isGrass: boolean;
+  isMaple: boolean;
+  isFlower: boolean;
   isRock: boolean;
+}
+
+function makeEmberTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(32, 32, 1, 32, 32, 30);
+  g.addColorStop(0, 'rgba(255,245,190,1)');
+  g.addColorStop(0.4, 'rgba(255,140,40,0.85)');
+  g.addColorStop(1, 'rgba(255,80,10,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.needsUpdate = true;
+  return t;
 }
 
 export class WorldAssets {
   public readonly group = new THREE.Group();
   public readonly colliders: ColliderCircle[] = [];
   public readonly cairnGems: THREE.Mesh[] = [];
+  public readonly lilyPositions: THREE.Vector3[] = [];
 
   private foliageMats: THREE.MeshStandardMaterial[] = [];
-  private pineMats: THREE.MeshStandardMaterial[] = [];
-  private snowMats: THREE.MeshStandardMaterial[] = [];
-  private grassMesh!: THREE.InstancedMesh;
-  private grassMat!: THREE.MeshStandardMaterial;
-  private flowerMesh!: THREE.InstancedMesh;
-  private flowerMat!: THREE.MeshStandardMaterial;
+  private grassMeshes: THREE.InstancedMesh[] = [];
+  private flowerMeshes: THREE.InstancedMesh[] = [];
+  private grassMaxPerVariant = 6900;
+  private flowerMaxPerVariant = 1300;
+  private placedGrass: number[] = [];
+  private placedFlowers: number[] = [];
+
   private oakMatrices: THREE.Matrix4[] = [];
   private oakPositions: THREE.Vector3[] = [];
   private oakLod0Parts: THREE.InstancedMesh[] = [];
   private oakLod1Parts: THREE.InstancedMesh[] = [];
+
+  private campfireLight: THREE.PointLight | null = null;
+  private emberPoints: THREE.Points | null = null;
+  private emberSeeds: Float32Array | null = null;
+  private campfirePos = new THREE.Vector3(24, 0, 18);
 
   private sharedUniforms = {
     uTime: { value: 0 },
@@ -46,14 +72,21 @@ export class WorldAssets {
     uWindDir: { value: new THREE.Vector2(1, 0.25) },
     uSnowAmount: { value: 0 },
     uFoliageTint: { value: new THREE.Color(1, 1, 1) },
+    uMapleTint: { value: new THREE.Color(1, 1, 1) },
     uPineSnow: { value: 0 },
   };
 
   private baseFoliageColor = new THREE.Color(0xffffff);
   private autumnTint = new THREE.Color(0xee8a2f);
-  private springTint = new THREE.Color(0xbef295);
+  private springTint = new THREE.Color(0xbff496);
   private summerTint = new THREE.Color(0xffffff);
   private winterTint = new THREE.Color(0xc5d8e5);
+
+  private mapleSpring = new THREE.Color(0xf6c292);
+  private mapleSummer = new THREE.Color(0xf0b26a);
+  private mapleAutumn = new THREE.Color(0xff7236);
+  private mapleWinter = new THREE.Color(0xd2dde8);
+  private tmpMaple = new THREE.Color(0xffffff);
 
   constructor() {
     this.group.name = 'Forest_Assets';
@@ -65,6 +98,7 @@ export class WorldAssets {
   ): Promise<void> {
     const loader = new GLTFLoader();
     const assetNames = [
+      // Core trees & V1 props (12)
       'oak_lod0',
       'oak_lod1',
       'pine',
@@ -76,14 +110,32 @@ export class WorldAssets {
       'fallen_log',
       'fern',
       'mushroom_cluster',
-      'wood_bridge',
       'stone_cairn',
+      // Upgraded V2 bridge + 17 new Blender nature/story assets (18 -> total 30!)
+      'wood_bridge',
+      'grass_clump_1',
+      'grass_clump_2',
+      'willow',
+      'autumn_maple',
+      'cypress',
+      'berry_bush',
+      'reeds',
+      'flower_patch_1',
+      'flower_patch_2',
+      'water_lily_flower',
+      'cliff_rock',
+      'river_pebbles',
+      'shelf_mushrooms',
+      'wooden_signpost',
+      'ancient_arch',
+      'bench_log',
+      'campfire_ring',
     ];
 
     const loaded = new Map<string, MeshPart[]>();
     for (let i = 0; i < assetNames.length; i++) {
       const name = assetNames[i];
-      onProgress(Math.round((i / assetNames.length) * 70), `Chargement : ${name.replace('_', ' ')}…`);
+      onProgress(Math.round((i / assetNames.length) * 68), `Chargement : ${name.replace(/_/g, ' ')}…`);
       const gltf = await loader.loadAsync(`./models/${name}.glb`);
       const parts: MeshPart[] = [];
       gltf.scene.traverse((child) => {
@@ -95,127 +147,244 @@ export class WorldAssets {
           const rawMat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial;
           const mat = rawMat.clone();
           const mName = (m.name + ' ' + (mat.name || '')).toLowerCase();
-          const isPine = mName.includes('pine') && mName.includes('needle');
+
+          const isGrass = name.startsWith('grass_clump') || mName.includes('grass_clump');
+          const isFlower = name.startsWith('flower_patch');
+          const isMaple = name === 'autumn_maple' && (mName.includes('maple_canopy') || mName.includes('maple_foliage'));
+          const isReeds = name === 'reeds';
+          const isPine = mName.includes('pine') && mName.includes('needle') || mName.includes('cypress_needle');
+          const isWillowCurtain = mName.includes('willow_curtain') || mName.includes('canopy_willow');
           const isFoliage =
             !isPine &&
-            (mName.includes('canopy') || mName.includes('foliage') || mName.includes('sprig') || mName.includes('leaves') || mName.includes('fern') || mName.includes('bush'));
-          const isRock = mName.includes('rock') || mName.includes('boulder') || mName.includes('cairn_rock');
+            !isGrass &&
+            !isMaple &&
+            !isFlower &&
+            (mName.includes('canopy') ||
+              mName.includes('foliage') ||
+              mName.includes('sprig') ||
+              mName.includes('leaves') ||
+              mName.includes('fern') ||
+              mName.includes('bush') ||
+              isWillowCurtain ||
+              isReeds);
+          const isRock =
+            mName.includes('rock') ||
+            mName.includes('boulder') ||
+            mName.includes('cairn_rock') ||
+            mName.includes('cliff') ||
+            mName.includes('arch_stone') ||
+            mName.includes('fire_stone') ||
+            mName.includes('bridge_stone');
 
-          if (mat.alphaTest > 0 || mName.includes('sprig')) {
-            mat.alphaTest = 0.42;
+          if (mat.alphaTest > 0 || mName.includes('sprig') || isGrass || isWillowCurtain) {
+            mat.alphaTest = isGrass ? 0.45 : isWillowCurtain ? 0.42 : 0.42;
             mat.transparent = false;
             mat.side = THREE.DoubleSide;
+            mat.depthWrite = true;
+            if ((isGrass || isWillowCurtain) && mat.map) {
+              mat.map.wrapS = THREE.ClampToEdgeWrapping;
+              mat.map.wrapT = THREE.ClampToEdgeWrapping;
+              mat.map.needsUpdate = true;
+            }
           }
-          if (isFoliage || isPine) {
-            this.injectWindAndSeasonShader(mat, isFoliage, isPine);
+
+          if (isGrass) {
+            mat.roughness = 0.78;
+            this.injectWindAndSeasonShader(mat, true, false, true, false, true);
+            this.foliageMats.push(mat);
+          } else if (isFlower) {
+            this.injectWindAndSeasonShader(mat, false, false, true, false, false);
+          } else if (isMaple) {
+            this.injectWindAndSeasonShader(mat, true, false, false, true, false);
+            this.foliageMats.push(mat);
+          } else if (isFoliage || isPine) {
+            this.injectWindAndSeasonShader(mat, isFoliage && !isReeds, isPine, isReeds, false, isWillowCurtain);
             if (isFoliage) this.foliageMats.push(mat);
-            if (isPine) this.pineMats.push(mat);
-          } else if (isRock || mName.includes('bark') || mName.includes('stump') || mName.includes('log') || mName.includes('bridge')) {
+          } else if (
+            isRock ||
+            mName.includes('bark') ||
+            mName.includes('stump') ||
+            mName.includes('log') ||
+            mName.includes('bridge') ||
+            mName.includes('wood') ||
+            mName.includes('bench')
+          ) {
             this.injectSnowShader(mat);
-            this.snowMats.push(mat);
           }
-          parts.push({ geometry: geom, material: mat, name: m.name, isFoliage, isPine, isRock });
+
+          parts.push({ geometry: geom, material: mat, name: m.name, isFoliage, isPine, isGrass, isMaple, isFlower, isRock });
         }
       });
       loaded.set(name, parts);
     }
 
-    onProgress(76, 'Sculpture de la forêt et des plaines…');
+    onProgress(74, 'Sculpture des forêts, saules, falaises et ruines…');
     const rng = seededRng(20261226);
+    const dummy = new THREE.Object3D();
+
+    const isClear = (x: number, z: number, minDistPoi = 8.2): boolean => {
+      if (getPathFactor(x, z) > 0.24) return false;
+      for (const poi of POINTS_OF_INTEREST) {
+        const req = poi.id === 'grand_oak' ? 16 : poi.id === 'travelers_camp' ? 11 : minDistPoi;
+        if (Math.hypot(x - poi.x, z - poi.z) < req) return false;
+      }
+      for (const b of BRIDGES) {
+        if (Math.hypot(x - b.x, z - b.z) < 13.5) return false;
+      }
+      return true;
+    };
 
     // 1. Hero Giant Ancient Oak at Le Chêne Millénaire (-78, -28)
-    const oakParts = loaded.get('oak_lod0')!;
     const heroOakGroup = new THREE.Group();
     const hy = getTerrainHeight(-78, -28);
     heroOakGroup.position.set(-78, hy - 0.15, -28);
     heroOakGroup.scale.setScalar(2.35);
-    for (const p of oakParts) {
+    for (const p of loaded.get('oak_lod0')!) {
       const mesh = new THREE.Mesh(p.geometry, p.material);
-      mesh.castShadow = true;
+      mesh.castShadow = !p.isFoliage;
       mesh.receiveShadow = true;
       heroOakGroup.add(mesh);
     }
     this.group.add(heroOakGroup);
     this.colliders.push({ x: -78, z: -28, r: 2.3 });
 
-    // 2. Gather oak placements for dynamic LOD0 / LOD1 swapping!
+    // 2. Hero storytelling landmarks
+    const placeStatic = (key: string, x: number, z: number, ry: number, scale: number, yOff = -0.08, cast = true) => {
+      const g = new THREE.Group();
+      const y = getTerrainHeight(x, z);
+      g.position.set(x, y + yOff, z);
+      g.rotation.y = ry;
+      g.scale.setScalar(scale);
+      for (const p of loaded.get(key)!) {
+        const mesh = new THREE.Mesh(p.geometry, p.material);
+        mesh.castShadow = cast && !p.isFoliage;
+        mesh.receiveShadow = true;
+        g.add(mesh);
+      }
+      this.group.add(g);
+      return y;
+    };
+
+    // Ancient Mossy Archway framing the western path (-64, 36)
+    placeStatic('ancient_arch', -64, 36, Math.PI * 0.44, 1.18, -0.25, true);
+    // Side pillar colliders so Outa walks cleanly THROUGH the arch!
+    const archAng = Math.PI * 0.44;
+    for (const side of [-3.75, 3.75]) {
+      this.colliders.push({
+        x: -64 + Math.cos(archAng) * side,
+        z: 36 - Math.sin(archAng) * side,
+        r: 0.95,
+      });
+    }
+
+    // Travelers' Campfire clearing (24, 18) with flickering warm light + sparks!
+    const campY = placeStatic('campfire_ring', 24, 18, 0.35, 1.12, -0.06, false);
+    this.campfirePos.set(24, campY + 0.45, 18);
+    this.colliders.push({ x: 24, z: 18, r: 0.95 });
+    placeStatic('bench_log', 20.5, 16.5, 1.05, 1.05, -0.06, true);
+    placeStatic('bench_log', 27.2, 20.2, -2.0, 1.05, -0.06, true);
+    this.colliders.push({ x: 20.5, z: 16.5, r: 0.9 });
+    this.colliders.push({ x: 27.2, z: 20.2, r: 0.9 });
+
+    this.campfireLight = new THREE.PointLight(0xff9b40, 2.8, 18, 1.6);
+    this.campfireLight.position.set(24, campY + 0.95, 18);
+    this.group.add(this.campfireLight);
+
+    // Rising campfire embers
+    const eCount = 32;
+    const ePos = new Float32Array(eCount * 3);
+    this.emberSeeds = new Float32Array(eCount);
+    for (let i = 0; i < eCount; i++) {
+      this.emberSeeds[i] = Math.random();
+      ePos[i * 3] = 24 + (Math.random() - 0.5) * 0.7;
+      ePos[i * 3 + 1] = campY + 0.3 + Math.random() * 3.0;
+      ePos[i * 3 + 2] = 18 + (Math.random() - 0.5) * 0.7;
+    }
+    const eg = new THREE.BufferGeometry();
+    eg.setAttribute('position', new THREE.BufferAttribute(ePos, 3));
+    this.emberPoints = new THREE.Points(
+      eg,
+      new THREE.PointsMaterial({
+        map: makeEmberTexture(),
+        color: 0xffc668,
+        size: 0.42,
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+      })
+    );
+    this.group.add(this.emberPoints);
+
+    // Viewpoint bench overlooking the roaring Grand Cascade!
+    placeStatic('bench_log', -4, -124, Math.atan2(-43 - -4, -136 - -124) + Math.PI / 2, 1.15, -0.05, true);
+    this.colliders.push({ x: -4, z: -124, r: 0.8 });
+
+    // Wooden signposts at charming path forks
+    for (const [sx, sz, ry] of [
+      [4.5, 25, 0.35],
+      [-28, 35, 1.8],
+      [13, -52, -0.4],
+      [-92, 68, 2.2],
+      [-48, -42, 1.1],
+    ] as [number, number, number][]) {
+      placeStatic('wooden_signpost', sx, sz, ry, 1.05, -0.1, true);
+      this.colliders.push({ x: sx, z: sz, r: 0.35 });
+    }
+
+    // 3. Dramatic stratified CC0 granite cliff walls anchored deeply into BOTH waterfall gorges!
+    const cliffSpecs: [number, number, number, number, number][] = [
+      // Grand Cascade flanking canyon walls (deep yOff prevents hillside hovering!)
+      [-58, -142, 0.4, 1.75, -4.5],
+      [-56, -134, 1.2, 1.48, -5.2],
+      [-31, -141, 2.5, 1.65, -4.6],
+      [-26, -133, 0.8, 1.42, -5.6],
+      [-50, -152, 1.9, 1.55, -3.5],
+      [-35, -152, 0.2, 1.48, -3.6],
+      // Fern Cascade flanking rocky gorge
+      [100, -12, 0.9, 1.55, -4.2],
+      [123, -18, 2.2, 1.62, -4.6],
+      [132, -5, 1.4, 1.38, -4.4],
+      [102, 1, 2.8, 1.32, -3.8],
+      // Alpine ridge drama
+      [-140, -195, 0.7, 1.95, -4.2],
+      [-182, -142, 1.8, 2.15, -4.2],
+      [148, -90, 2.4, 1.85, -4.0],
+    ];
+    for (const [cx, cz, ry, sc, yOff] of cliffSpecs) {
+      placeStatic('cliff_rock', cx, cz, ry, sc, yOff, true);
+      this.colliders.push({ x: cx, z: cz, r: 3.6 * sc });
+    }
+
+    // 4. Placement buffers for lush instanced nature
     const pineMats: THREE.Matrix4[] = [];
     const birchMats: THREE.Matrix4[] = [];
+    const willowMats: THREE.Matrix4[] = [];
+    const mapleMats: THREE.Matrix4[] = [];
+    const cypressMats: THREE.Matrix4[] = [];
     const bushMats: THREE.Matrix4[] = [];
+    const berryMats: THREE.Matrix4[] = [];
     const boulder1Mats: THREE.Matrix4[] = [];
     const boulder2Mats: THREE.Matrix4[] = [];
+    const pebbleMats: THREE.Matrix4[] = [];
+    const reedsMats: THREE.Matrix4[] = [];
     const stumpMats: THREE.Matrix4[] = [];
     const logMats: THREE.Matrix4[] = [];
     const fernMats: THREE.Matrix4[] = [];
     const shroomMats: THREE.Matrix4[] = [];
+    const chanterelleMats: THREE.Matrix4[] = [];
 
-    const dummy = new THREE.Object3D();
-
-    const isClear = (x: number, z: number, minDistPoi = 7.5): boolean => {
-      if (getPathFactor(x, z) > 0.25) return false;
-      for (const poi of POINTS_OF_INTEREST) {
-        if (Math.hypot(x - poi.x, z - poi.z) < (poi.id === 'grand_oak' ? 16 : minDistPoi)) return false;
-      }
-      for (const b of BRIDGES) {
-        if (Math.hypot(x - b.x, z - b.z) < 13) return false;
-      }
-      return true;
-    };
-
-    // Scatter rich lush trees across the massive 1 km² valley respecting biomes & slopes
-    for (let i = 0; i < 2400; i++) {
-      const x = (rng() * 2 - 1) * (WORLD_HALF - 42);
-      const z = (rng() * 2 - 1) * (WORLD_HALF - 42);
-      const y = getTerrainHeight(x, z);
-      const wY = getWaterSurfaceHeight(x, z);
-      if (wY !== null && y < wY + 0.8) continue;
-      const [, ny] = getTerrainNormal(x, z);
-      if (ny < 0.72) continue;
-      if (!isClear(x, z, 8.2)) continue;
-
-      const biome = getBiome(x, z);
-      const grove = fbm2D(x * 0.015, z * 0.015, 2, 707);
-
-      if (biome === 'meadow' && grove < 0.62) continue;
-      if (biome === 'bank' && rng() > 0.35) continue;
-
-      dummy.position.set(x, y - 0.14, z);
-      dummy.rotation.set((rng() - 0.5) * 0.07, rng() * Math.PI * 2, (rng() - 0.5) * 0.07);
-
-      if ((biome === 'highland' || (biome === 'forest' && grove > 0.60)) && pineMats.length < 360) {
-        const s = 0.85 + rng() * 1.05;
-        dummy.scale.setScalar(s);
-        dummy.updateMatrix();
-        pineMats.push(dummy.matrix.clone());
-        this.colliders.push({ x, z, r: 0.65 * s });
-      } else if (biome === 'forest' && rng() < 0.78 && this.oakPositions.length < 440) {
-        const s = 0.88 + rng() * 0.82;
-        dummy.scale.setScalar(s);
-        dummy.updateMatrix();
-        this.oakMatrices.push(dummy.matrix.clone());
-        this.oakPositions.push(new THREE.Vector3(x, y, z));
-        this.colliders.push({ x, z, r: 0.9 * s });
-      } else if (birchMats.length < 220) {
-        const s = 0.9 + rng() * 0.65;
-        dummy.scale.setScalar(s);
-        dummy.updateMatrix();
-        birchMats.push(dummy.matrix.clone());
-        this.colliders.push({ x, z, r: 0.45 * s });
-      }
-    }
-
-    // Hero framed Pixar oaks flanking the starting clearing, river path & Grand Cascade!
+    // Hero framed Pixar oaks, willows, maples & cypresses flanking key vistas!
     const framedOaks: [number, number, number, number][] = [
       [-13, 18, 1.28, 0.5],
-      [15, 16, 1.32, 2.1],
+      [15, 14, 1.24, 2.1],
       [-24, -4, 1.38, 4.0],
       [25, -20, 1.22, 1.3],
       [-32, 42, 1.28, 5.1],
       [24, 44, 1.18, 3.2],
       [-8, -14, 1.15, 0.9],
       [-60, -118, 1.32, 2.6],
-      [-2, -112, 1.26, 4.5],
-      [-28, -148, 1.18, 1.7],
+      [-2, -110, 1.22, 4.5],
+      [-28, -150, 1.18, 1.7],
       [42, -55, 1.30, 0.3],
       [-82, 58, 1.24, 2.8],
       [-48, 86, 1.20, 5.4],
@@ -231,26 +400,173 @@ export class WorldAssets {
       this.colliders.push({ x: ox, z: oz, r: 0.9 * s });
     }
 
-    // Scatter lush understory: bushes, boulders, stumps, logs, ferns, mushrooms
-    for (let i = 0; i < 2000; i++) {
+    // Graceful hero Weeping Willows curving strictly along DRY lake & riverbanks!
+    const heroWillows: [number, number, number, number][] = [
+      [14, 108, 1.24, 0.4],
+      [4, 96, 1.12, 2.1],
+      [18, 126, 1.16, 3.8],
+      [-10, 74, 1.08, 5.1],
+      [-8, -94, 1.06, 1.4],
+      [142, 28, 1.12, 4.3],
+    ];
+    for (const [wx, wz, s, ry] of heroWillows) {
+      const wy = getTerrainHeight(wx, wz);
+      const wwY = getWaterSurfaceHeight(wx, wz);
+      if (wwY !== null && wy < wwY + 0.18) continue;
+      dummy.position.set(wx, wy - 0.18, wz);
+      dummy.rotation.set(0, ry, 0);
+      dummy.scale.setScalar(s);
+      dummy.updateMatrix();
+      willowMats.push(dummy.matrix.clone());
+      this.colliders.push({ x: wx, z: wz, r: 0.72 * s });
+    }
+
+    // Vibrant hero Maples framing clearings & Lavender Meadow
+    const heroMaples: [number, number, number, number][] = [
+      [-18, 24, 1.05, 1.1],
+      [-92, 116, 1.22, 2.7],
+      [-115, 134, 1.18, 0.5],
+      [-76, 48, 1.08, 4.2],
+      [32, 6, 1.02, 3.1],
+      [-48, -38, 1.06, 5.0],
+    ];
+    for (const [mx, mz, s, ry] of heroMaples) {
+      const my = getTerrainHeight(mx, mz);
+      dummy.position.set(mx, my - 0.14, mz);
+      dummy.rotation.set(0, ry, 0);
+      dummy.scale.setScalar(s);
+      dummy.updateMatrix();
+      mapleMats.push(dummy.matrix.clone());
+      this.colliders.push({ x: mx, z: mz, r: 0.65 * s });
+    }
+
+    // Tall proud Cypresses crowning Cypress Ridge (-158, -162)
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2 + rng() * 0.3;
+      const r = 10 + rng() * 26;
+      const cx = -158 + Math.cos(a) * r;
+      const cz = -162 + Math.sin(a) * r;
+      const cy = getTerrainHeight(cx, cz);
+      const s = 0.95 + rng() * 0.65;
+      dummy.position.set(cx, cy - 0.14, cz);
+      dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+      dummy.scale.setScalar(s);
+      dummy.updateMatrix();
+      cypressMats.push(dummy.matrix.clone());
+      this.colliders.push({ x: cx, z: cz, r: 0.42 * s });
+    }
+
+    // Procedural dense forest & riverbank ecosystems across 1 km²
+    for (let i = 0; i < 3100; i++) {
+      const x = (rng() * 2 - 1) * (WORLD_HALF - 42);
+      const z = (rng() * 2 - 1) * (WORLD_HALF - 42);
+      const y = getTerrainHeight(x, z);
+      const wY = getWaterSurfaceHeight(x, z);
+      if (wY !== null && y < wY + 0.55) continue;
+      const [, ny] = getTerrainNormal(x, z);
+      if (ny < 0.72) continue;
+      if (!isClear(x, z, 8.2)) continue;
+
+      const biome = getBiome(x, z);
+      const grove = fbm2D(x * 0.015, z * 0.015, 2, 707);
+
+      if (biome === 'meadow' && grove < 0.62) continue;
+      dummy.position.set(x, y - 0.14, z);
+      dummy.rotation.set((rng() - 0.5) * 0.06, rng() * Math.PI * 2, (rng() - 0.5) * 0.06);
+
+      if (biome === 'bank') {
+        if (willowMats.length < 48 && rng() < 0.25) {
+          const s = 0.9 + rng() * 0.45;
+          dummy.scale.setScalar(s);
+          dummy.updateMatrix();
+          willowMats.push(dummy.matrix.clone());
+          this.colliders.push({ x, z, r: 0.68 * s });
+        }
+        continue;
+      }
+
+      if (biome === 'highland' && cypressMats.length < 130 && rng() < 0.26) {
+        const s = 0.9 + rng() * 0.7;
+        dummy.scale.setScalar(s);
+        dummy.updateMatrix();
+        cypressMats.push(dummy.matrix.clone());
+        this.colliders.push({ x, z, r: 0.42 * s });
+      } else if ((biome === 'highland' || (biome === 'forest' && grove > 0.60)) && pineMats.length < 410) {
+        const s = 0.85 + rng() * 1.05;
+        dummy.scale.setScalar(s);
+        dummy.updateMatrix();
+        pineMats.push(dummy.matrix.clone());
+        this.colliders.push({ x, z, r: 0.65 * s });
+      } else if (biome === 'forest' && rng() < 0.16 && mapleMats.length < 110) {
+        const s = 0.88 + rng() * 0.62;
+        dummy.scale.setScalar(s);
+        dummy.updateMatrix();
+        mapleMats.push(dummy.matrix.clone());
+        this.colliders.push({ x, z, r: 0.62 * s });
+      } else if (biome === 'forest' && rng() < 0.76 && this.oakPositions.length < 490) {
+        const s = 0.88 + rng() * 0.82;
+        dummy.scale.setScalar(s);
+        dummy.updateMatrix();
+        this.oakMatrices.push(dummy.matrix.clone());
+        this.oakPositions.push(new THREE.Vector3(x, y, z));
+        this.colliders.push({ x, z, r: 0.9 * s });
+      } else if (birchMats.length < 240) {
+        const s = 0.9 + rng() * 0.65;
+        dummy.scale.setScalar(s);
+        dummy.updateMatrix();
+        birchMats.push(dummy.matrix.clone());
+        this.colliders.push({ x, z, r: 0.45 * s });
+      }
+    }
+
+    // Lush understory: berry bushes, bushes, boulders, river pebbles, reeds, ferns, stumps, logs, mushrooms & chanterelles!
+    for (let i = 0; i < 3400; i++) {
       const x = (rng() * 2 - 1) * (WORLD_HALF - 55);
       const z = (rng() * 2 - 1) * (WORLD_HALF - 55);
       const y = getTerrainHeight(x, z);
       const wY = getWaterSurfaceHeight(x, z);
-      if (wY !== null && y < wY + 0.18) continue;
       const [, ny] = getTerrainNormal(x, z);
-      if (getPathFactor(x, z) > 0.35) continue;
 
+      // Shoreline reeds & wet river pebbles hugging water edge!
+      if (wY !== null) {
+        const depth = wY - y;
+        if (depth > -0.35 && depth < 0.55) {
+          dummy.position.set(x, y - 0.08, z);
+          dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+          if (rng() < 0.55 && reedsMats.length < 320) {
+            dummy.scale.setScalar(0.85 + rng() * 0.65);
+            dummy.updateMatrix();
+            reedsMats.push(dummy.matrix.clone());
+          } else if (pebbleMats.length < 260) {
+            dummy.scale.setScalar(0.9 + rng() * 0.95);
+            dummy.updateMatrix();
+            pebbleMats.push(dummy.matrix.clone());
+          }
+          continue;
+        }
+        if (depth >= 0.55) continue;
+      }
+
+      if (getPathFactor(x, z) > 0.34) continue;
       const biome = getBiome(x, z);
       const roll = rng();
       dummy.position.set(x, y - 0.08, z);
       dummy.rotation.set((rng() - 0.5) * 0.14, rng() * Math.PI * 2, (rng() - 0.5) * 0.14);
 
-      if (roll < 0.25 && bushMats.length < 480 && ny > 0.78 && biome !== 'highland') {
+      if (roll < 0.16 && bushMats.length < 480 && ny > 0.78 && biome !== 'highland') {
         dummy.scale.setScalar(0.8 + rng() * 0.95);
         dummy.updateMatrix();
         bushMats.push(dummy.matrix.clone());
-      } else if (roll < 0.44 && (biome === 'bank' || biome === 'highland' || rng() < 0.38) && boulder1Mats.length + boulder2Mats.length < 340) {
+      } else if (roll < 0.27 && berryMats.length < 240 && ny > 0.78 && biome !== 'highland') {
+        dummy.scale.setScalar(0.8 + rng() * 0.65);
+        dummy.updateMatrix();
+        berryMats.push(dummy.matrix.clone());
+      } else if (
+        roll < 0.42 &&
+        Math.hypot(x, z - 38) > 14 &&
+        (biome === 'bank' || biome === 'highland' || rng() < 0.38) &&
+        boulder1Mats.length + boulder2Mats.length < 380
+      ) {
         const big = rng() < 0.38;
         const s = big ? 0.8 + rng() * 1.25 : 0.65 + rng() * 1.05;
         dummy.scale.set(s * (0.9 + rng() * 0.25), s * (0.75 + rng() * 0.4), s * (0.9 + rng() * 0.25));
@@ -259,38 +575,68 @@ export class WorldAssets {
         if (big) boulder2Mats.push(dummy.matrix.clone());
         else boulder1Mats.push(dummy.matrix.clone());
         this.colliders.push({ x, z, r: (big ? 1.85 : 1.15) * s });
-      } else if (roll < 0.52 && biome === 'forest' && ny > 0.84 && stumpMats.length < 130) {
+      } else if (roll < 0.49 && biome === 'forest' && ny > 0.84 && stumpMats.length < 140) {
         dummy.scale.setScalar(0.75 + rng() * 0.55);
         dummy.updateMatrix();
         stumpMats.push(dummy.matrix.clone());
-      } else if (roll < 0.58 && biome === 'forest' && ny > 0.86 && logMats.length < 100) {
+      } else if (roll < 0.55 && biome === 'forest' && ny > 0.86 && logMats.length < 110) {
         dummy.scale.setScalar(0.85 + rng() * 0.55);
         dummy.updateMatrix();
         logMats.push(dummy.matrix.clone());
-      } else if (roll < 0.82 && (biome === 'forest' || biome === 'bank') && ny > 0.75 && fernMats.length < 520) {
+      } else if (roll < 0.80 && (biome === 'forest' || biome === 'bank') && ny > 0.75 && fernMats.length < 620) {
         dummy.scale.setScalar(0.95 + rng() * 0.95);
         dummy.updateMatrix();
         fernMats.push(dummy.matrix.clone());
-      } else if (biome === 'forest' && ny > 0.84 && shroomMats.length < 220) {
+      } else if (roll < 0.90 && biome === 'forest' && ny > 0.84 && shroomMats.length < 220) {
         dummy.scale.setScalar(0.8 + rng() * 0.7);
         dummy.updateMatrix();
         shroomMats.push(dummy.matrix.clone());
+      } else if (biome === 'forest' && ny > 0.84 && chanterelleMats.length < 180) {
+        dummy.scale.setScalar(0.9 + rng() * 0.7);
+        dummy.updateMatrix();
+        chanterelleMats.push(dummy.matrix.clone());
       }
     }
 
-    // Build InstancedMeshes for oaks (LOD0 near, LOD1 far — updated every few frames!)
-    const lod0 = loaded.get('oak_lod0')!;
-    const lod1 = loaded.get('oak_lod1')!;
-    for (const p of lod0) {
+    // Extra dense golden chanterelles around Le Sentier des Chanterelles (-42, -48)
+    for (let i = 0; i < 24; i++) {
+      const x = -42 + (rng() - 0.5) * 26;
+      const z = -48 + (rng() - 0.5) * 26;
+      const y = getTerrainHeight(x, z);
+      dummy.position.set(x, y - 0.05, z);
+      dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+      dummy.scale.setScalar(0.95 + rng() * 0.8);
+      dummy.updateMatrix();
+      chanterelleMats.push(dummy.matrix.clone());
+    }
+
+    // Extra lush reeds hugging Willow Grove & Lake shoreline
+    for (let i = 0; i < 95; i++) {
+      const a = rng() * Math.PI * 2;
+      const r = 46 + rng() * 14;
+      const x = 78 + Math.cos(a) * r * 1.15;
+      const z = 82 + Math.sin(a) * r * 0.92;
+      const y = getTerrainHeight(x, z);
+      if (WATER_Y_LOW - y > -0.35 && WATER_Y_LOW - y < 0.65) {
+        dummy.position.set(x, y - 0.1, z);
+        dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+        dummy.scale.setScalar(0.95 + rng() * 0.65);
+        dummy.updateMatrix();
+        reedsMats.push(dummy.matrix.clone());
+      }
+    }
+
+    // Build InstancedMeshes for oaks (LOD0 near, LOD1 far)
+    for (const p of loaded.get('oak_lod0')!) {
       const im = new THREE.InstancedMesh(p.geometry, p.material, this.oakMatrices.length);
       im.count = 0;
-      im.castShadow = p.isFoliage ? false : true;
+      im.castShadow = !p.isFoliage;
       im.receiveShadow = true;
       im.frustumCulled = false;
       this.group.add(im);
       this.oakLod0Parts.push(im);
     }
-    for (const p of lod1) {
+    for (const p of loaded.get('oak_lod1')!) {
       const im = new THREE.InstancedMesh(p.geometry, p.material, this.oakMatrices.length);
       im.count = 0;
       im.castShadow = false;
@@ -300,7 +646,6 @@ export class WorldAssets {
       this.oakLod1Parts.push(im);
     }
 
-    // Helper to create static instanced meshes from asset parts
     const buildInstanced = (key: string, mats: THREE.Matrix4[], castShadow = false) => {
       if (mats.length === 0) return;
       const parts = loaded.get(key);
@@ -318,21 +663,28 @@ export class WorldAssets {
 
     buildInstanced('pine', pineMats, true);
     buildInstanced('birch', birchMats, true);
+    buildInstanced('willow', willowMats, true);
+    buildInstanced('autumn_maple', mapleMats, true);
+    buildInstanced('cypress', cypressMats, true);
     buildInstanced('bush', bushMats, false);
+    buildInstanced('berry_bush', berryMats, false);
     buildInstanced('boulder_1', boulder1Mats, true);
     buildInstanced('boulder_2', boulder2Mats, true);
+    buildInstanced('river_pebbles', pebbleMats, false);
+    buildInstanced('reeds', reedsMats, false);
     buildInstanced('stump', stumpMats, false);
     buildInstanced('fallen_log', logMats, false);
     buildInstanced('fern', fernMats, false);
     buildInstanced('mushroom_cluster', shroomMats, false);
+    buildInstanced('shelf_mushrooms', chanterelleMats, false);
 
-    // 3. Place the 2 rustic arched timber bridges spanning the rivers!
+    // 5. Upgraded solid timber arched bridges spanning mid & low rivers!
     const bridgeParts = loaded.get('wood_bridge')!;
     for (const b of BRIDGES) {
       const bg = new THREE.Group();
       bg.position.set(b.x, b.baseY, b.z);
       bg.rotation.y = b.rotY;
-      bg.scale.set(1.05, 1.25, (b.halfLength * 2) / 11.0);
+      bg.scale.set(1.05, b.archHeight / 0.90, (b.halfLength * 2) / 11.4);
       for (const p of bridgeParts) {
         const mesh = new THREE.Mesh(p.geometry, p.material);
         mesh.castShadow = true;
@@ -342,10 +694,11 @@ export class WorldAssets {
       this.group.add(bg);
     }
 
-    // 4. Place glowing Stone Cairns at each Point of Interest!
+    // 6. Glowing Stone Cairns at discovery POIs (skip bespoke camp/arch/bench/spawn)
+    const skipCairn = new Set(['spawn_clearing', 'travelers_camp', 'mossy_arch', 'cascade_bench']);
     const cairnParts = loaded.get('stone_cairn')!;
     for (const poi of POINTS_OF_INTEREST) {
-      if (poi.id === 'spawn_clearing') continue;
+      if (skipCairn.has(poi.id)) continue;
       const cg = new THREE.Group();
       const cy = getTerrainHeight(poi.x, poi.z);
       cg.position.set(poi.x, cy - 0.08, poi.z);
@@ -362,141 +715,158 @@ export class WorldAssets {
       this.group.add(cg);
     }
 
-    // 5. Lush instanced grass blades & seasonal wildflowers + calm lake water lilies!
-    onProgress(88, 'Semis des prairies, fleurs et nénuphars…');
-    this.buildGrassAndFlowers(quality, rng);
-    this.buildWaterLilies(rng);
+    // 7. Sculpted Blender alpha-cutout grass clumps, rich daisy/lavender patches & blooming lotus lilies!
+    onProgress(88, 'Semis des herbes Blender, lavandes et nénuphars…');
+    this.buildGrassAndFlowers(loaded, quality, rng);
+    this.buildWaterLilies(loaded, rng);
 
     onProgress(100, 'Prêt pour le voyage !');
   }
 
-  private buildGrassAndFlowers(quality: QualityPreset, rng: () => number): void {
-    // Delicate 5-blade organic meadow grass tuft geometry
-    const gPos: number[] = [];
-    const gCol: number[] = [];
-    for (let k = 0; k < 5; k++) {
-      const a = (k / 5) * Math.PI * 2 + k * 0.3;
-      const ox = Math.cos(a) * 0.14;
-      const oz = Math.sin(a) * 0.14;
-      const px = -Math.sin(a) * 0.048;
-      const pz = Math.cos(a) * 0.048;
-      const tipX = ox + Math.cos(a) * 0.09;
-      const tipZ = oz + Math.sin(a) * 0.09;
-      const h = 0.38 + (k % 3) * 0.09;
-      gPos.push(ox - px, 0, oz - pz, ox + px, 0, oz + pz, tipX, h, tipZ);
-      gCol.push(0.24, 0.44, 0.15, 0.24, 0.44, 0.15, 0.56, 0.78, 0.30);
-    }
-    const gGeom = new THREE.BufferGeometry();
-    gGeom.setAttribute('position', new THREE.Float32BufferAttribute(gPos, 3));
-    gGeom.setAttribute('color', new THREE.Float32BufferAttribute(gCol, 3));
-    gGeom.computeVertexNormals();
-
-    this.grassMat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.85,
-      side: THREE.DoubleSide,
-    });
-    this.injectWindAndSeasonShader(this.grassMat, true, false, true);
-
-    const gMax = 9200;
-    this.grassMesh = new THREE.InstancedMesh(gGeom, this.grassMat, gMax);
+  private buildGrassAndFlowers(loaded: Map<string, MeshPart[]>, quality: QualityPreset, rng: () => number): void {
     const dummy = new THREE.Object3D();
-    let placed = 0;
-    let attempts = 0;
-    while (placed < gMax && attempts < gMax * 4) {
-      attempts++;
-      // Bias density smoothly toward playable central valley, waterfalls & Flower Plain!
-      const rad = Math.pow(rng(), 0.75) * 205;
-      const ang = rng() * Math.PI * 2;
-      const x = Math.cos(ang) * rad - 18;
-      const z = Math.sin(ang) * rad + 2;
-      const y = getTerrainHeight(x, z);
-      const wY = getWaterSurfaceHeight(x, z);
-      if (wY !== null && y < wY + 0.25) continue;
-      if (getPathFactor(x, z) > 0.48) continue;
-      const [, ny] = getTerrainNormal(x, z);
-      if (ny < 0.78) continue;
-      const b = getBiome(x, z);
 
-      dummy.position.set(x, y - 0.05, z);
-      dummy.rotation.set(0, rng() * Math.PI * 2, 0);
-      const s = b === 'meadow' ? 0.92 + rng() * 0.98 : 0.75 + rng() * 0.78;
-      dummy.scale.set(s, s * (0.78 + rng() * 0.52), s);
-      dummy.updateMatrix();
-      this.grassMesh.setMatrixAt(placed++, dummy.matrix);
-    }
-    this.grassMesh.count = Math.min(placed, quality.grassCount);
-    this.grassMesh.instanceMatrix.needsUpdate = true;
-    this.grassMesh.receiveShadow = true;
-    this.group.add(this.grassMesh);
+    // Dual sculpted Blender grass tuft InstancedMeshes (`grass_clump_1` & `grass_clump_2`)
+    const gKeys = ['grass_clump_1', 'grass_clump_2'];
+    for (let v = 0; v < 2; v++) {
+      const parts = loaded.get(gKeys[v])!;
+      const p = parts[0];
+      const im = new THREE.InstancedMesh(p.geometry, p.material, this.grassMaxPerVariant);
+      let placed = 0;
+      let attempts = 0;
+      while (placed < this.grassMaxPerVariant && attempts < this.grassMaxPerVariant * 4) {
+        attempts++;
+        // Concentrate lush meadow grass densely around clearing, arch, camp, plains & lake!
+        const zone = rng();
+        let x: number;
+        let z: number;
+        if (zone < 0.34) {
+          const rad = Math.pow(rng(), 0.68) * 68;
+          const ang = rng() * Math.PI * 2;
+          x = Math.cos(ang) * rad - 4;
+          z = Math.sin(ang) * rad + 22;
+        } else if (zone < 0.62) {
+          const rad = Math.pow(rng(), 0.72) * 85;
+          const ang = rng() * Math.PI * 2;
+          x = Math.cos(ang) * rad - 82;
+          z = Math.sin(ang) * rad + 78;
+        } else {
+          const rad = Math.pow(rng(), 0.75) * 215;
+          const ang = rng() * Math.PI * 2;
+          x = Math.cos(ang) * rad - 14;
+          z = Math.sin(ang) * rad - 8;
+        }
+        const y = getTerrainHeight(x, z);
+        const wY = getWaterSurfaceHeight(x, z);
+        if (wY !== null && y < wY + 0.25) continue;
+        if (getPathFactor(x, z) > 0.52) continue;
+        const [, ny] = getTerrainNormal(x, z);
+        if (ny < 0.78) continue;
+        const b = getBiome(x, z);
 
-    // Wildflowers (bright petals blooming on meadow plains in spring/summer!)
-    const fGeom = new THREE.ConeGeometry(0.16, 0.22, 5);
-    fGeom.rotateX(Math.PI);
-    fGeom.translate(0, 0.42, 0);
-    this.flowerMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
-    const fMax = 2100;
-    this.flowerMesh = new THREE.InstancedMesh(fGeom, this.flowerMat, fMax);
-    const palette = [0xffe05a, 0xff9ec2, 0xfff8e7, 0x99ccff, 0xffad69];
-    const col = new THREE.Color();
-    let fPlaced = 0;
-    attempts = 0;
-    while (fPlaced < fMax && attempts < fMax * 6) {
-      attempts++;
-      const x = (rng() * 2 - 1) * 280 - 45;
-      const z = (rng() * 2 - 1) * 240 + 45;
-      const y = getTerrainHeight(x, z);
-      const wY = getWaterSurfaceHeight(x, z);
-      if (wY !== null && y < wY + 0.5) continue;
-      if (getPathFactor(x, z) > 0.35) continue;
-      if (getBiome(x, z) !== 'meadow' && rng() > 0.22) continue;
-      dummy.position.set(x, y - 0.05, z);
-      dummy.rotation.set(0, rng() * Math.PI * 2, 0);
-      dummy.scale.setScalar(0.75 + rng() * 0.75);
-      dummy.updateMatrix();
-      this.flowerMesh.setMatrixAt(fPlaced, dummy.matrix);
-      col.setHex(palette[Math.floor(rng() * palette.length)]);
-      this.flowerMesh.setColorAt(fPlaced, col);
-      fPlaced++;
-    }
-    this.flowerMesh.count = Math.min(fPlaced, quality.flowerCount);
-    this.flowerMesh.instanceMatrix.needsUpdate = true;
-    if (this.flowerMesh.instanceColor) this.flowerMesh.instanceColor.needsUpdate = true;
-    this.group.add(this.flowerMesh);
-  }
-
-  private buildWaterLilies(rng: () => number): void {
-    const padGeom = new THREE.CircleGeometry(0.68, 12, 0.25, Math.PI * 1.85);
-    padGeom.rotateX(-Math.PI / 2);
-    const padMat = new THREE.MeshStandardMaterial({ color: 0x2f7d40, roughness: 0.48 });
-    const count = 65;
-    const im = new THREE.InstancedMesh(padGeom, padMat, count);
-    const dummy = new THREE.Object3D();
-    let placed = 0;
-    for (let i = 0; i < 400 && placed < count; i++) {
-      const ang = rng() * Math.PI * 2;
-      const r = 12 + rng() * 44;
-      const x = 78 + Math.cos(ang) * r * 1.1;
-      const z = 82 + Math.sin(ang) * r * 0.85;
-      const bed = getTerrainHeight(x, z);
-      if (WATER_Y_LOW - bed > 0.55 && WATER_Y_LOW - bed < 3.4) {
-        dummy.position.set(x, WATER_Y_LOW + 0.05, z);
+        dummy.position.set(x, y - 0.04, z);
         dummy.rotation.set(0, rng() * Math.PI * 2, 0);
-        dummy.scale.setScalar(0.65 + rng() * 0.75);
+        const s = b === 'meadow' ? 1.12 + rng() * 0.72 : 0.92 + rng() * 0.65;
+        dummy.scale.set(s, s * (0.76 + rng() * 0.44), s);
         dummy.updateMatrix();
         im.setMatrixAt(placed++, dummy.matrix);
       }
+      this.placedGrass.push(placed);
+      im.count = Math.min(placed, Math.floor(quality.grassCount / 2));
+      im.instanceMatrix.needsUpdate = true;
+      im.receiveShadow = true;
+      im.castShadow = false;
+      this.group.add(im);
+      this.grassMeshes.push(im);
     }
-    im.count = placed;
-    im.instanceMatrix.needsUpdate = true;
-    this.group.add(im);
+
+    // Two distinct Blender flower patch models: daisies (`flower_patch_1`) & lavender/bluebells (`flower_patch_2`)
+    const fConfigs = [
+      { key: 'flower_patch_1', cx: -120, cz: 82, spread: 145 },
+      { key: 'flower_patch_2', cx: -102, cz: 128, spread: 115 },
+    ];
+    for (let v = 0; v < fConfigs.length; v++) {
+      const cfg = fConfigs[v];
+      const parts = loaded.get(cfg.key)!;
+      const mats: THREE.Matrix4[] = [];
+      let attempts = 0;
+      while (mats.length < this.flowerMaxPerVariant && attempts < this.flowerMaxPerVariant * 6) {
+        attempts++;
+        const rad = Math.pow(rng(), 0.75) * cfg.spread;
+        const ang = rng() * Math.PI * 2;
+        let x = cfg.cx + Math.cos(ang) * rad;
+        let z = cfg.cz + Math.sin(ang) * rad;
+        // Also seed lively patches right near starting clearing so first sight pops!
+        if (attempts < 420) {
+          x = (rng() - 0.5) * 85 - 6;
+          z = (rng() - 0.5) * 78 + 24;
+        }
+        const y = getTerrainHeight(x, z);
+        const wY = getWaterSurfaceHeight(x, z);
+        if (wY !== null && y < wY + 0.5) continue;
+        if (getPathFactor(x, z) > 0.35) continue;
+        const [, ny] = getTerrainNormal(x, z);
+        if (ny < 0.80) continue;
+        if (v === 0 && getBiome(x, z) !== 'meadow' && rng() > 0.32) continue;
+
+        dummy.position.set(x, y - 0.04, z);
+        dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+        dummy.scale.setScalar(0.85 + rng() * 0.75);
+        dummy.updateMatrix();
+        mats.push(dummy.matrix.clone());
+      }
+      this.placedFlowers.push(mats.length);
+      for (const p of parts) {
+        const im = new THREE.InstancedMesh(p.geometry, p.material, mats.length);
+        for (let i = 0; i < mats.length; i++) im.setMatrixAt(i, mats[i]);
+        im.count = Math.min(mats.length, Math.floor(quality.flowerCount / 2));
+        im.instanceMatrix.needsUpdate = true;
+        im.receiveShadow = true;
+        im.castShadow = false;
+        this.group.add(im);
+        this.flowerMeshes.push(im);
+      }
+    }
+  }
+
+  private buildWaterLilies(loaded: Map<string, MeshPart[]>, rng: () => number): void {
+    const parts = loaded.get('water_lily_flower')!;
+    const count = 56;
+    const mats: THREE.Matrix4[] = [];
+    const dummy = new THREE.Object3D();
+
+    for (let i = 0; i < 420 && mats.length < count; i++) {
+      const ang = rng() * Math.PI * 2;
+      const r = 10 + rng() * 44;
+      const x = 78 + Math.cos(ang) * r * 1.1;
+      const z = 82 + Math.sin(ang) * r * 0.85;
+      const bed = getTerrainHeight(x, z);
+      if (WATER_Y_LOW - bed > 0.5 && WATER_Y_LOW - bed < 3.4) {
+        dummy.position.set(x, WATER_Y_LOW + 0.04, z);
+        dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+        dummy.scale.setScalar(0.8 + rng() * 0.75);
+        dummy.updateMatrix();
+        mats.push(dummy.matrix.clone());
+        this.lilyPositions.push(new THREE.Vector3(x, WATER_Y_LOW, z));
+      }
+    }
+
+    for (const p of parts) {
+      const im = new THREE.InstancedMesh(p.geometry, p.material, mats.length);
+      for (let i = 0; i < mats.length; i++) im.setMatrixAt(i, mats[i]);
+      im.instanceMatrix.needsUpdate = true;
+      im.receiveShadow = true;
+      this.group.add(im);
+    }
   }
 
   private injectWindAndSeasonShader(
     mat: THREE.MeshStandardMaterial,
     isFoliage: boolean,
     isPine: boolean,
-    isGrass = false
+    isGrass = false,
+    isMaple = false,
+    isBackfaceLit = false
   ): void {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.sharedUniforms.uTime;
@@ -504,6 +874,7 @@ export class WorldAssets {
       shader.uniforms.uWindDir = this.sharedUniforms.uWindDir;
       shader.uniforms.uSnowAmount = this.sharedUniforms.uSnowAmount;
       shader.uniforms.uFoliageTint = this.sharedUniforms.uFoliageTint;
+      shader.uniforms.uMapleTint = this.sharedUniforms.uMapleTint;
       shader.uniforms.uPineSnow = this.sharedUniforms.uPineSnow;
 
       shader.vertexShader = shader.vertexShader
@@ -523,7 +894,7 @@ export class WorldAssets {
            #ifdef USE_INSTANCING
              wOrigin = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
            #endif
-           float swayWeight = ${isGrass ? 'clamp(transformed.y * 1.4, 0.0, 1.0)' : 'smoothstep(1.2, 5.2, transformed.y) * 0.24'};
+           float swayWeight = ${isGrass ? 'clamp(transformed.y * 1.45, 0.0, 1.0) * 0.16' : 'smoothstep(1.2, 5.2, transformed.y) * 0.22'};
            float phase = uTime * (1.2 + uWindStrength * 1.2) + wOrigin.x * 0.17 + wOrigin.z * 0.13;
            float sway = (sin(phase) + 0.35 * sin(phase * 2.1 + 1.4)) * uWindStrength * swayWeight;
            transformed.x += uWindDir.x * sway;
@@ -545,24 +916,35 @@ export class WorldAssets {
            vFoliageWNorm = normalize(nMat * objectNormal);`
         );
 
-      shader.fragmentShader = shader.fragmentShader
+      let frag = shader.fragmentShader
         .replace(
           '#include <common>',
           `#include <common>
            uniform float uSnowAmount;
            uniform vec3 uFoliageTint;
+           uniform vec3 uMapleTint;
            uniform float uPineSnow;
            varying vec3 vFoliageWPos;
            varying vec3 vFoliageWNorm;`
-        )
-        .replace(
-          '#include <color_fragment>',
-          `#include <color_fragment>
-           ${isFoliage ? 'diffuseColor.rgb *= uFoliageTint;' : ''}
-           float upS = smoothstep(${isPine ? '0.28' : '0.45'}, 0.85, vFoliageWNorm.y);
-           float snowCap = clamp(${isPine ? 'uPineSnow' : 'uSnowAmount'} * upS * ${isGrass ? '0.92' : '0.78'}, 0.0, 0.88);
-           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.93, 0.98), snowCap);`
         );
+      if (isBackfaceLit) {
+        // Prevent DoubleSide backface normal flip from turning grass & willow curtains pitch black!
+        frag = frag.replace(
+          '#include <normal_fragment_begin>',
+          `#include <normal_fragment_begin>
+           vec3 upView = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+           normal = normalize(mix(abs(normal), upView, 0.85));`
+        );
+      }
+      frag = frag.replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+           ${isMaple ? 'diffuseColor.rgb *= uMapleTint;' : isFoliage ? `diffuseColor.rgb *= uFoliageTint${isGrass ? ' * 1.24' : ''};` : ''}
+           float upS = smoothstep(${isPine ? '0.28' : '0.45'}, 0.85, ${isBackfaceLit ? '1.0' : 'vFoliageWNorm.y'});
+           float snowCap = clamp(${isPine ? 'uPineSnow' : 'uSnowAmount'} * upS * ${isGrass ? '0.86' : '0.78'}, 0.0, 0.88);
+           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.93, 0.98), snowCap);`
+      );
+      shader.fragmentShader = frag;
     };
   }
 
@@ -600,30 +982,70 @@ export class WorldAssets {
     };
   }
 
-  public update(elapsed: number, playerPos: THREE.Vector3, state: WorldState, quality: QualityPreset): void {
+  public update(
+    dt: number,
+    elapsed: number,
+    playerPos: THREE.Vector3,
+    state: WorldState,
+    quality: QualityPreset,
+    dayFactor: number
+  ): void {
     this.sharedUniforms.uTime.value = elapsed;
     this.sharedUniforms.uWindStrength.value = state.windStrength;
     this.sharedUniforms.uWindDir.value.set(Math.cos(state.windAngle), Math.sin(state.windAngle));
     this.sharedUniforms.uSnowAmount.value = state.snowAmount;
     this.sharedUniforms.uPineSnow.value = state.snowAmount;
 
-    // Smooth seasonal leaf tinting (Spring lime -> Summer rich -> Autumn gold/amber -> Winter frosty)
+    // Smooth seasonal foliage & maple tints
     const sb = ((state.seasonBlend % 4) + 4) % 4;
     if (sb < 1) {
       this.baseFoliageColor.copy(this.springTint).lerp(this.summerTint, sb);
+      this.tmpMaple.copy(this.mapleSpring).lerp(this.mapleSummer, sb);
     } else if (sb < 2) {
       this.baseFoliageColor.copy(this.summerTint).lerp(this.autumnTint, sb - 1);
+      this.tmpMaple.copy(this.mapleSummer).lerp(this.mapleAutumn, sb - 1);
     } else if (sb < 3) {
       this.baseFoliageColor.copy(this.autumnTint).lerp(this.winterTint, sb - 2);
+      this.tmpMaple.copy(this.mapleAutumn).lerp(this.mapleWinter, sb - 2);
     } else {
       this.baseFoliageColor.copy(this.winterTint).lerp(this.springTint, sb - 3);
+      this.tmpMaple.copy(this.mapleWinter).lerp(this.mapleSpring, sb - 3);
     }
     this.sharedUniforms.uFoliageTint.value.copy(this.baseFoliageColor);
+    this.sharedUniforms.uMapleTint.value.copy(this.tmpMaple);
 
-    // Hide wildflowers in deep winter
-    this.flowerMesh.visible = state.snowAmount < 0.65;
-    this.grassMesh.count = quality.grassCount;
-    this.flowerMesh.count = quality.flowerCount;
+    // Update dynamic grass & flower counts per quality tier
+    const halfGrass = Math.floor(quality.grassCount / 2);
+    for (let v = 0; v < this.grassMeshes.length; v++) {
+      this.grassMeshes[v].count = Math.min(this.placedGrass[v] || 0, halfGrass);
+    }
+    const halfFlowers = Math.floor(quality.flowerCount / 2);
+    const hideFlowers = state.snowAmount >= 0.65;
+    for (const fm of this.flowerMeshes) {
+      fm.visible = !hideFlowers;
+      fm.count = Math.min(fm.instanceMatrix.count, halfFlowers);
+    }
+
+    // Flickering warm campfire light + rising embers
+    if (this.campfireLight) {
+      const duskBoost = 1.0 + (1.0 - dayFactor) * 1.45;
+      this.campfireLight.intensity = (2.4 + Math.sin(elapsed * 8.5) * 0.45 + Math.cos(elapsed * 13.7) * 0.25) * duskBoost;
+    }
+    if (this.emberPoints && this.emberSeeds) {
+      const attr = this.emberPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < this.emberSeeds.length; i++) {
+        let y = attr.getY(i) + dt * (0.75 + this.emberSeeds[i] * 0.9);
+        let x = attr.getX(i) + Math.sin(elapsed * 2.1 + i) * dt * 0.22;
+        let z = attr.getZ(i) + Math.cos(elapsed * 1.8 + i) * dt * 0.22;
+        if (y > this.campfirePos.y + 3.4) {
+          y = this.campfirePos.y - 0.1;
+          x = this.campfirePos.x + (Math.sin(elapsed * 5 + i * 3) * 0.35);
+          z = this.campfirePos.z + (Math.cos(elapsed * 4 + i * 5) * 0.35);
+        }
+        attr.setXYZ(i, x, y, z);
+      }
+      attr.needsUpdate = true;
+    }
 
     // Subtle floating glow animation on POI cairn crystals
     for (let i = 0; i < this.cairnGems.length; i++) {

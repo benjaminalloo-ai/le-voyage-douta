@@ -564,20 +564,74 @@ body {
   white-space: nowrap;
 }
 
+/* Compact Camera Preset & Zoom Pill Bar */
+.cam-bar {
+  position: fixed;
+  left: calc(14px + var(--safe-l));
+  bottom: calc(16px + var(--safe-b));
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+  z-index: 15;
+}
+
+.cam-pill-btn {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--glass);
+  backdrop-filter: blur(10px);
+  color: var(--text);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+}
+
+.cam-zoom-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--glass);
+  backdrop-filter: blur(10px);
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+}
+
+.cam-pill-btn:active,
+.cam-zoom-btn:active {
+  transform: scale(0.92);
+  background: rgba(244, 198, 104, 0.34);
+}
+
 /* Photo mode hides clutter except exit button */
 .photo-mode .compass,
 .photo-mode .action-pad,
 .photo-mode .touch-left,
 .photo-mode .status-pill,
 .photo-mode .joystick,
-.photo-mode .drawer {
+.photo-mode .drawer,
+.photo-mode .cam-bar {
   display: none !important;
 }
 
 .fps-badge {
   position: fixed;
-  left: calc(12px + var(--safe-l));
-  bottom: calc(12px + var(--safe-b));
+  left: calc(14px + var(--safe-l));
+  bottom: calc(58px + var(--safe-b));
   font-size: 0.7rem;
   padding: 3px 8px;
   border-radius: 6px;
@@ -589,15 +643,17 @@ body {
 
 .hint-desktop {
   position: fixed;
-  left: calc(14px + var(--safe-l));
+  left: 50%;
+  transform: translateX(-50%);
   bottom: calc(14px + var(--safe-b));
-  font-size: 0.70rem;
-  color: rgba(255, 255, 255, 0.58);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+  font-size: 0.68rem;
+  color: rgba(255, 255, 255, 0.62);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.68);
   pointer-events: none;
+  white-space: nowrap;
 }
 
-@media (hover: none) and (pointer: coarse) {
+@media (max-width: 960px), (hover: none) and (pointer: coarse) {
   .hint-desktop {
     display: none;
   }
