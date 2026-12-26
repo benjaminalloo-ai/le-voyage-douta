@@ -22,6 +22,12 @@ export interface TerrainUniforms {
   uForestMap: { value: THREE.Texture };
   uPebbleMap: { value: THREE.Texture };
   uCliffMap: { value: THREE.Texture };
+  uGrassNormal: { value: THREE.Texture };
+  uPebbleNormal: { value: THREE.Texture };
+  uCliffNormal: { value: THREE.Texture };
+  uGrassRough: { value: THREE.Texture };
+  uPebbleRough: { value: THREE.Texture };
+  uCliffRough: { value: THREE.Texture };
 }
 
 export class TerrainSystem {
@@ -35,18 +41,24 @@ export class TerrainSystem {
     this.group.name = 'Terrain_Chunks';
 
     const loader = new THREE.TextureLoader();
-    const prepTex = (path: string) => {
+    const prepTex = (path: string, srgb = true) => {
       const t = loader.load(path);
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      t.colorSpace = THREE.SRGBColorSpace;
-      t.anisotropy = 4;
+      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.anisotropy = 8;
       return t;
     };
 
-    const grassMap = prepTex('./textures/cc0_grass_albedo.jpg');
-    const forestMap = prepTex('./textures/cc0_forest_albedo.jpg');
-    const pebbleMap = prepTex('./textures/cc0_pebbles_albedo.jpg');
-    const cliffMap = prepTex('./textures/cc0_cliff_albedo.jpg');
+    const grassMap = prepTex('./textures/cc0_grass_albedo.jpg', true);
+    const forestMap = prepTex('./textures/cc0_forest_albedo.jpg', true);
+    const pebbleMap = prepTex('./textures/cc0_pebbles_albedo.jpg', true);
+    const cliffMap = prepTex('./textures/cc0_cliff_albedo.jpg', true);
+    const grassNormal = prepTex('./textures/cc0_grass_normal.jpg', false);
+    const pebbleNormal = prepTex('./textures/cc0_pebbles_normal.jpg', false);
+    const cliffNormal = prepTex('./textures/cc0_cliff_normal.jpg', false);
+    const grassRough = prepTex('./textures/cc0_grass_roughness.jpg', false);
+    const pebbleRough = prepTex('./textures/cc0_pebbles_roughness.jpg', false);
+    const cliffRough = prepTex('./textures/cc0_cliff_roughness.jpg', false);
 
     this.uniforms = {
       uSnowAmount: { value: 0 },
@@ -57,15 +69,21 @@ export class TerrainSystem {
       uForestMap: { value: forestMap },
       uPebbleMap: { value: pebbleMap },
       uCliffMap: { value: cliffMap },
+      uGrassNormal: { value: grassNormal },
+      uPebbleNormal: { value: pebbleNormal },
+      uCliffNormal: { value: cliffNormal },
+      uGrassRough: { value: grassRough },
+      uPebbleRough: { value: pebbleRough },
+      uCliffRough: { value: cliffRough },
     };
 
     this.material = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.9,
+      roughness: 0.92,
       metalness: 0.0,
     });
 
-    // Inject multi-biome CC0 Poly Haven photogrammetry blending, cliff triplanar rock, seasons, wetness & snow!
+    // Multi-biome 1024px CC0 photogrammetry PBR: albedo, blended normal perturbation, variable roughness, wetness & snow!
     this.material.onBeforeCompile = (shader) => {
       shader.uniforms.uSnowAmount = this.uniforms.uSnowAmount;
       shader.uniforms.uAutumnAmount = this.uniforms.uAutumnAmount;
@@ -75,6 +93,12 @@ export class TerrainSystem {
       shader.uniforms.uForestMap = this.uniforms.uForestMap;
       shader.uniforms.uPebbleMap = this.uniforms.uPebbleMap;
       shader.uniforms.uCliffMap = this.uniforms.uCliffMap;
+      shader.uniforms.uGrassNormal = this.uniforms.uGrassNormal;
+      shader.uniforms.uPebbleNormal = this.uniforms.uPebbleNormal;
+      shader.uniforms.uCliffNormal = this.uniforms.uCliffNormal;
+      shader.uniforms.uGrassRough = this.uniforms.uGrassRough;
+      shader.uniforms.uPebbleRough = this.uniforms.uPebbleRough;
+      shader.uniforms.uCliffRough = this.uniforms.uCliffRough;
 
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -106,6 +130,12 @@ export class TerrainSystem {
            uniform sampler2D uForestMap;
            uniform sampler2D uPebbleMap;
            uniform sampler2D uCliffMap;
+           uniform sampler2D uGrassNormal;
+           uniform sampler2D uPebbleNormal;
+           uniform sampler2D uCliffNormal;
+           uniform sampler2D uGrassRough;
+           uniform sampler2D uPebbleRough;
+           uniform sampler2D uCliffRough;
            varying vec3 vTerrainWorldPos;
            varying vec3 vTerrainWorldNormal;
            varying vec3 vBiomeMask;`
@@ -128,27 +158,21 @@ export class TerrainSystem {
            float bankW   = vBiomeMask.y;
            float pathW   = vBiomeMask.z;
 
-           // Blend authentic CC0 ground layers harmoniously (avoid double-darkening linear sRGB multiply!)
-           vec3 groundCol = mix(forestTex * 1.18, grassTex * 1.32, meadowW);
-           groundCol = mix(groundCol, pebbleTex * 1.08, bankW);
+           vec3 groundCol = mix(forestTex * 1.18, grassTex * 1.30, meadowW);
+           groundCol = mix(groundCol, pebbleTex * 1.06, bankW);
            groundCol = mix(groundCol, mix(forestTex, pebbleTex, 0.35) * vec3(1.22, 1.02, 0.72), pathW * 0.62);
-           vec3 lushTint = mix(vec3(0.92, 1.0, 0.88), diffuseColor.rgb * 1.85, 0.52);
+           vec3 lushTint = mix(vec3(0.92, 1.0, 0.88), diffuseColor.rgb * 1.85, 0.50);
            diffuseColor.rgb = groundCol * lushTint;
 
-           // Steep cliff faces automatically turn into stratified CC0 granite rock!
            float slope = 1.0 - clamp(vTerrainWorldNormal.y, 0.0, 1.0);
            float rockMask = smoothstep(0.18, 0.40, slope);
-           vec3 cliffCol = mix(cliffTop, cliffSide, 0.65) * 0.96;
+           vec3 cliffCol = mix(cliffTop, cliffSide, 0.65) * 0.94;
            diffuseColor.rgb = mix(diffuseColor.rgb, cliffCol, rockMask);
 
-           // Autumn warm amber-leaf ground wash on gentle green ground
            float greenArea = smoothstep(0.01, 0.14, diffuseColor.g - diffuseColor.b) * (1.0 - rockMask) * (1.0 - bankW * 0.8);
            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.28, 0.94, 0.56), uAutumnAmount * greenArea * 0.65);
+           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.96, 1.14, 0.88), uSpringAmount * greenArea * 0.48);
 
-           // Spring lush sunlit vibrancy
-           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.96, 1.16, 0.88), uSpringAmount * greenArea * 0.55);
-
-           // Dynamic winter snow accumulation on upward-facing surfaces + highland peaks
            float elevSnow = smoothstep(14.0, 32.0, vTerrainWorldPos.y) * 0.25;
            float upMask = smoothstep(0.55, 0.84, vTerrainWorldNormal.y);
            float snowMask = clamp((uSnowAmount * 1.15 - 0.12 + elevSnow) * upMask, 0.0, 1.0);
@@ -157,14 +181,44 @@ export class TerrainSystem {
            vec3 snowCol = vec3(0.86, 0.91, 0.97);
            diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, snowMask);
 
-           // Rain wetness darkens terrain slightly & sharpens wet river pebbles!
-           diffuseColor.rgb *= (1.0 - uWetness * 0.18 - bankW * 0.06);`
+           // Damp darkened soil near shoreline & during rainfall
+           diffuseColor.rgb *= (1.0 - uWetness * 0.22 - bankW * 0.10);`
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `#include <normal_fragment_maps>
+           // Distance-faded 1024px photogrammetry micro-relief: crisp near camera, silky smooth on far peaks!
+           float camDistT = length(vTerrainWorldPos - cameraPosition);
+           float nFade = 1.0 - smoothstep(24.0, 115.0, camDistT);
+           if (nFade > 0.01) {
+             vec2 nUv = vTerrainWorldPos.xz * 0.14;
+             vec3 ng = texture2D(uGrassNormal, nUv).rgb * 2.0 - 1.0;
+             vec3 np = texture2D(uPebbleNormal, vTerrainWorldPos.xz * 0.22).rgb * 2.0 - 1.0;
+             vec3 nc = texture2D(uCliffNormal, vec2(vTerrainWorldPos.x * 0.7 + vTerrainWorldPos.z * 0.7, vTerrainWorldPos.y * 1.15) * 0.085).rgb * 2.0 - 1.0;
+             float tSlope = 1.0 - clamp(vTerrainWorldNormal.y, 0.0, 1.0);
+             float tRock = smoothstep(0.18, 0.40, tSlope);
+             vec2 nXY = mix(ng.xy * 0.18, np.xy * 0.36, vBiomeMask.y);
+             nXY = mix(nXY, nc.xy * 0.44, tRock);
+             vec3 pertWorld = vec3(nXY.x, 0.0, nXY.y);
+             vec3 pertView = (viewMatrix * vec4(pertWorld, 0.0)).xyz;
+             normal = normalize(normal + pertView * nFade * (1.0 - uSnowAmount * 0.65));
+           }`
         )
         .replace(
           '#include <roughnessmap_fragment>',
           `#include <roughnessmap_fragment>
-           roughnessFactor = mix(roughnessFactor, 0.42, vBiomeMask.y * 0.52);
-           roughnessFactor = mix(roughnessFactor, 0.48, uWetness * 0.58);`
+           float rGrass = mix(0.86, texture2D(uGrassRough, vTerrainWorldPos.xz * 0.14).r, 0.32);
+           float rPeb = texture2D(uPebbleRough, vTerrainWorldPos.xz * 0.24).r;
+           float rClf = texture2D(uCliffRough, vec2(vTerrainWorldPos.x * 0.7 + vTerrainWorldPos.z * 0.7, vTerrainWorldPos.y * 1.15) * 0.085).r;
+           float rSlope = 1.0 - clamp(vTerrainWorldNormal.y, 0.0, 1.0);
+           float rRock = smoothstep(0.18, 0.40, rSlope);
+           // Keep dry meadow grass naturally matte (no plastic specular speckle on sunlit hillsides!)
+           float texRough = mix(clamp(rGrass, 0.78, 0.96), clamp(rPeb, 0.28, 0.85), vBiomeMask.y);
+           texRough = mix(texRough, clamp(rClf, 0.58, 0.94), rRock);
+           roughnessFactor = texRough;
+           roughnessFactor = mix(roughnessFactor, 0.24, vBiomeMask.y * 0.55);
+           roughnessFactor = mix(roughnessFactor, 0.28, uWetness * 0.68);
+           roughnessFactor = mix(roughnessFactor, 0.56, uSnowAmount * 0.60);`
         );
     };
 

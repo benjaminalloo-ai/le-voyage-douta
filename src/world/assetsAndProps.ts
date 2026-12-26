@@ -318,21 +318,26 @@ export class WorldAssets {
             mName.includes('fire_stone') ||
             mName.includes('bridge_stone');
 
-          if (mat.alphaTest > 0 || mName.includes('sprig') || isGrass || isWillowCurtain) {
-            mat.alphaTest = isGrass ? 0.45 : isWillowCurtain ? 0.42 : 0.42;
+          const isFern = name === 'fern';
+          if (mat.alphaTest > 0 || mName.includes('sprig') || isGrass || isWillowCurtain || isFern) {
+            mat.alphaTest = isGrass ? 0.45 : 0.42;
             mat.transparent = false;
             mat.side = THREE.DoubleSide;
             mat.depthWrite = true;
-            if ((isGrass || isWillowCurtain) && mat.map) {
+            if ((isGrass || isWillowCurtain || isFern) && mat.map) {
               mat.map.wrapS = THREE.ClampToEdgeWrapping;
               mat.map.wrapT = THREE.ClampToEdgeWrapping;
               mat.map.needsUpdate = true;
             }
           }
+          if (mat.map) mat.map.anisotropy = 8;
+          if (mat.normalMap) mat.normalMap.anisotropy = 8;
+          if (mat.roughnessMap) mat.roughnessMap.anisotropy = 8;
 
           const isCrystal = mName.includes('crystal_emerald');
           const isWindowGlass = mName.includes('_window');
           const isLanternGlow = mName.includes('lantern_glow');
+          const isMetal = mName.includes('iron') || mName.includes('tool');
 
           if (isCrystal) {
             mat.color.setHex(0x10a87b);
@@ -340,19 +345,23 @@ export class WorldAssets {
             mat.emissiveIntensity = 0.42;
             mat.roughness = 0.14;
             mat.metalness = 0.18;
+            mat.envMapIntensity = 1.35;
             this.crystalMats.push(mat);
           } else if (isWindowGlass) {
             mat.color.setHex(0x304250);
             mat.emissive.setHex(0xff9f28);
             mat.emissiveIntensity = 0.06;
-            mat.roughness = 0.16;
-            mat.metalness = 0.34;
+            mat.roughness = 0.14;
+            mat.metalness = 0.42;
+            mat.envMapIntensity = 1.45;
             this.windowGlassMats.push(mat);
           } else if (isLanternGlow) {
             mat.color.setHex(0xffc952);
             mat.emissive.setHex(0xff961e);
             mat.emissiveIntensity = 0.35;
             this.lanternGlowMats.push(mat);
+          } else if (isMetal) {
+            mat.envMapIntensity = 1.35;
           } else if (isGrass) {
             mat.roughness = 0.78;
             this.injectWindAndSeasonShader(mat, true, false, true, false, true);
@@ -363,7 +372,7 @@ export class WorldAssets {
             this.injectWindAndSeasonShader(mat, true, false, false, true, false);
             this.foliageMats.push(mat);
           } else if (isFoliage || isPine) {
-            this.injectWindAndSeasonShader(mat, isFoliage && !isReeds, isPine, isReeds, false, isWillowCurtain);
+            this.injectWindAndSeasonShader(mat, isFoliage && !isReeds, isPine, isReeds || isFern, false, isWillowCurtain || isFern);
             if (isFoliage) this.foliageMats.push(mat);
           } else if (
             isRock ||
@@ -378,6 +387,7 @@ export class WorldAssets {
             mName.includes('crate') ||
             mName.includes('fence')
           ) {
+            mat.envMapIntensity = isRock ? 0.92 : 0.78;
             this.injectSnowShader(mat);
           }
 
@@ -689,7 +699,7 @@ export class WorldAssets {
     }
 
     // Lush understory: berry bushes, bushes, boulders, river pebbles, reeds, ferns, stumps, logs, mushrooms & chanterelles!
-    for (let i = 0; i < 3400; i++) {
+    for (let i = 0; i < 4200; i++) {
       const x = (rng() * 2 - 1) * (WORLD_HALF - 55);
       const z = (rng() * 2 - 1) * (WORLD_HALF - 55);
       const y = getTerrainHeight(x, z);
@@ -699,21 +709,21 @@ export class WorldAssets {
       // Shoreline reeds & wet river pebbles hugging water edge!
       if (wY !== null) {
         const depth = wY - y;
-        if (depth > -0.35 && depth < 0.55) {
+        if (depth > -0.45 && depth < 0.60) {
           dummy.position.set(x, y - 0.08, z);
           dummy.rotation.set(0, rng() * Math.PI * 2, 0);
-          if (rng() < 0.55 && reedsMats.length < 320) {
+          if (rng() < 0.50 && reedsMats.length < 360) {
             dummy.scale.setScalar(0.85 + rng() * 0.65);
             dummy.updateMatrix();
             reedsMats.push(dummy.matrix.clone());
-          } else if (pebbleMats.length < 260) {
-            dummy.scale.setScalar(0.9 + rng() * 0.95);
+          } else if (pebbleMats.length < 420) {
+            dummy.scale.setScalar(0.85 + rng() * 1.1);
             dummy.updateMatrix();
             pebbleMats.push(dummy.matrix.clone());
           }
           continue;
         }
-        if (depth >= 0.55) continue;
+        if (depth >= 0.60) continue;
       }
 
       if (getPathFactor(x, z) > 0.34) continue;
@@ -722,12 +732,12 @@ export class WorldAssets {
       dummy.position.set(x, y - 0.08, z);
       dummy.rotation.set((rng() - 0.5) * 0.14, rng() * Math.PI * 2, (rng() - 0.5) * 0.14);
 
-      if (roll < 0.16 && bushMats.length < 480 && ny > 0.78 && biome !== 'highland') {
+      if (roll < 0.16 && bushMats.length < 520 && ny > 0.78 && biome !== 'highland') {
         dummy.scale.setScalar(0.8 + rng() * 0.95);
         dummy.updateMatrix();
         bushMats.push(dummy.matrix.clone());
         if (bushMats.length % 4 === 0) this.harvestNodes.push({ id: `plant_${i}`, resource: 'plant', x, y, z, baseQty: 2, cooldownUntil: 0 });
-      } else if (roll < 0.27 && berryMats.length < 240 && ny > 0.78 && biome !== 'highland') {
+      } else if (roll < 0.27 && berryMats.length < 260 && ny > 0.78 && biome !== 'highland') {
         dummy.scale.setScalar(0.8 + rng() * 0.65);
         dummy.updateMatrix();
         berryMats.push(dummy.matrix.clone());
@@ -735,8 +745,8 @@ export class WorldAssets {
       } else if (
         roll < 0.42 &&
         Math.hypot(x, z - 38) > 14 &&
-        (biome === 'bank' || biome === 'highland' || rng() < 0.38) &&
-        boulder1Mats.length + boulder2Mats.length < 380
+        (biome === 'bank' || biome === 'highland' || rng() < 0.42) &&
+        boulder1Mats.length + boulder2Mats.length < 440
       ) {
         const big = rng() < 0.38;
         const s = big ? 0.8 + rng() * 1.25 : 0.65 + rng() * 1.05;
@@ -749,22 +759,22 @@ export class WorldAssets {
         if ((boulder1Mats.length + boulder2Mats.length) % 2 === 0) {
           this.harvestNodes.push({ id: `stone_${i}`, resource: 'stone', x, y, z, baseQty: big ? 3 : 2, cooldownUntil: 0 });
         }
-      } else if (roll < 0.49 && biome === 'forest' && ny > 0.84 && stumpMats.length < 140) {
+      } else if (roll < 0.49 && biome === 'forest' && ny > 0.84 && stumpMats.length < 150) {
         dummy.scale.setScalar(0.75 + rng() * 0.55);
         dummy.updateMatrix();
         stumpMats.push(dummy.matrix.clone());
         this.harvestNodes.push({ id: `wood_st_${i}`, resource: 'wood', x, y, z, baseQty: 2, cooldownUntil: 0 });
-      } else if (roll < 0.55 && biome === 'forest' && ny > 0.86 && logMats.length < 110) {
+      } else if (roll < 0.55 && biome === 'forest' && ny > 0.86 && logMats.length < 120) {
         dummy.scale.setScalar(0.85 + rng() * 0.55);
         dummy.updateMatrix();
         logMats.push(dummy.matrix.clone());
         this.harvestNodes.push({ id: `wood_lg_${i}`, resource: 'wood', x, y, z, baseQty: 3, cooldownUntil: 0 });
-      } else if (roll < 0.80 && (biome === 'forest' || biome === 'bank') && ny > 0.75 && fernMats.length < 620) {
-        dummy.scale.setScalar(0.95 + rng() * 0.95);
+      } else if (roll < 0.82 && (biome === 'forest' || biome === 'bank') && ny > 0.72 && fernMats.length < 860) {
+        dummy.scale.setScalar(0.95 + rng() * 1.0);
         dummy.updateMatrix();
         fernMats.push(dummy.matrix.clone());
         if (fernMats.length % 5 === 0) this.harvestNodes.push({ id: `fern_${i}`, resource: 'plant', x, y, z, baseQty: 2, cooldownUntil: 0 });
-      } else if (roll < 0.90 && biome === 'forest' && ny > 0.84 && shroomMats.length < 220) {
+      } else if (roll < 0.91 && biome === 'forest' && ny > 0.84 && shroomMats.length < 240) {
         dummy.scale.setScalar(0.8 + rng() * 0.7);
         dummy.updateMatrix();
         shroomMats.push(dummy.matrix.clone());

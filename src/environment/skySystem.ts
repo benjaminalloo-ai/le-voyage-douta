@@ -32,8 +32,13 @@ export class SkySystem {
   };
 
   private windOffset = new THREE.Vector2();
+  private pmrem: THREE.PMREMGenerator | null = null;
+  private iblScene: THREE.Scene;
+  private iblSkyMat: THREE.ShaderMaterial;
+  private iblEnvRT: THREE.WebGLRenderTarget | null = null;
+  private lastIblKey = '';
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, renderer?: THREE.WebGLRenderer) {
     this.colors = {
       zenith: new THREE.Color(0x3a82df),
       horizon: new THREE.Color(0xcce4ff),
@@ -55,6 +60,52 @@ export class SkySystem {
       uStarAlpha: { value: 0 },
       uRainbow: { value: 0 },
     };
+
+    // Lightweight offscreen IBL scene baked via PMREMGenerator for true physically-based sky reflections!
+    if (renderer) {
+      this.pmrem = new THREE.PMREMGenerator(renderer);
+      this.pmrem.compileEquirectangularShader();
+    }
+    this.iblScene = new THREE.Scene();
+    this.iblSkyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      uniforms: {
+        uSunDir: this.uniforms.uSunDir,
+        uZenithColor: this.uniforms.uZenithColor,
+        uHorizonColor: this.uniforms.uHorizonColor,
+        uSunColor: this.uniforms.uSunColor,
+        uGroundColor: { value: new THREE.Color(0x415c31) },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uSunDir;
+        uniform vec3 uZenithColor;
+        uniform vec3 uHorizonColor;
+        uniform vec3 uSunColor;
+        uniform vec3 uGroundColor;
+        varying vec3 vDir;
+        void main() {
+          vec3 d = normalize(vDir);
+          vec3 col;
+          if (d.y >= 0.0) {
+            col = mix(uHorizonColor, uZenithColor, pow(d.y, 0.72));
+            float sd = max(dot(d, normalize(uSunDir)), 0.0);
+            col += uSunColor * pow(sd, 12.0) * 0.65;
+            col += uSunColor * pow(sd, 96.0) * 2.8;
+          } else {
+            col = mix(uHorizonColor * 0.78, uGroundColor, clamp(-d.y * 2.4, 0.0, 1.0));
+          }
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    this.iblScene.add(new THREE.Mesh(new THREE.SphereGeometry(20, 24, 16), this.iblSkyMat));
 
     const mat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
@@ -116,15 +167,15 @@ export class SkySystem {
           float hCurve = pow(1.0 - elev, 2.35);
           vec3 sky = mix(uZenithColor, uHorizonColor, hCurve);
 
-          // Warm Mie scattering glow toward sun
+          // Warm Mie scattering glow toward sun + HDR solar disc driving God Rays & UnrealBloom
           float sunDot = max(dot(d, normalize(uSunDir)), 0.0);
-          sky += uSunColor * pow(sunDot, 7.0) * 0.34;
-          sky += uSunColor * pow(sunDot, 160.0) * 1.45; // Crisp solar disc
+          sky += uSunColor * pow(sunDot, 6.5) * 0.40;
+          sky += uSunColor * pow(sunDot, 160.0) * 2.25; // HDR solar disc peak
 
           // Crisp soft Moon opposite the sun
           float moonDot = max(dot(d, -normalize(uSunDir)), 0.0);
           float moonHalo = pow(moonDot, 14.0) * 0.14 * uStarAlpha;
-          float moonDisc = smoothstep(0.9985, 0.9993, moonDot) * 0.95 * uStarAlpha;
+          float moonDisc = smoothstep(0.9985, 0.9993, moonDot) * 1.15 * uStarAlpha;
           sky += vec3(0.75, 0.86, 1.0) * (moonHalo + moonDisc);
 
           // Twinkling procedural stars at night
@@ -178,19 +229,19 @@ export class SkySystem {
     this.dome.name = 'Sky_Dome';
     scene.add(this.dome);
 
-    // Primary dynamic sun light (ONLY light casting real-time mobile shadows!)
-    this.sunLight = new THREE.DirectionalLight(0xfff1cc, 2.5);
+    // Primary dynamic sun light tuned for sharp PCFSoftShadowMap relief sculpting
+    this.sunLight = new THREE.DirectionalLight(0xfff1cc, 2.75);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 220;
-    const sc = 56;
+    this.sunLight.shadow.camera.near = 8;
+    this.sunLight.shadow.camera.far = 210;
+    const sc = 48;
     this.sunLight.shadow.camera.left = -sc;
     this.sunLight.shadow.camera.right = sc;
     this.sunLight.shadow.camera.top = sc;
     this.sunLight.shadow.camera.bottom = -sc;
-    this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.shadow.normalBias = 0.04;
-    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.bias = -0.00035;
+    this.sunLight.shadow.normalBias = 0.028;
+    this.sunLight.shadow.mapSize.set(2048, 2048);
     scene.add(this.sunLight);
     scene.add(this.sunLight.target);
 
@@ -198,8 +249,8 @@ export class SkySystem {
     this.moonLight = new THREE.DirectionalLight(0x7ca7e8, 0.0);
     scene.add(this.moonLight);
 
-    // Sky/ground hemisphere ambient bounce light
-    this.hemiLight = new THREE.HemisphereLight(0x8ac4ff, 0x4b6e35, 1.15);
+    // Sky/ground hemisphere ambient fill balanced under PMREM IBL
+    this.hemiLight = new THREE.HemisphereLight(0x8ac4ff, 0x4b6e35, 0.85);
     scene.add(this.hemiLight);
   }
 
@@ -211,31 +262,31 @@ export class SkySystem {
     this.windOffset.x += Math.cos(state.windAngle) * state.windStrength * dt * 1.15;
     this.windOffset.y += Math.sin(state.windAngle) * state.windStrength * dt * 1.15;
 
-    // Compute Sun position from 0..24 hour cycle (6h=sunrise, 12h=zenith, 18h=sunset, 0h=midnight)
+    // Compute Sun position with slightly lower raking elevation to sculpt PBR bevels & rock reliefs!
     const hourAng = ((state.timeOfDay - 6.0) / 24.0) * Math.PI * 2.0;
-    const sunElev = Math.sin(hourAng);
-    const sunHoriz = Math.cos(hourAng);
-    const sunDir = new THREE.Vector3(sunHoriz * 0.85, sunElev, -0.52).normalize();
+    const sunElev = Math.sin(hourAng) * 0.82;
+    const sunHoriz = Math.cos(hourAng) * 0.96;
+    const sunDir = new THREE.Vector3(sunHoriz, sunElev, -0.58).normalize();
     this.colors.sunDir.copy(sunDir);
     this.uniforms.uSunDir.value.copy(sunDir);
 
     const dayF = clamp((sunElev + 0.14) / 0.42, 0, 1);
-    const sunsetF = Math.exp(-Math.pow((sunElev - 0.06) / 0.19, 2)) * clamp(sunElev + 0.25, 0, 1);
+    const sunsetF = Math.exp(-Math.pow((sunElev - 0.07) / 0.20, 2)) * clamp(sunElev + 0.25, 0, 1);
     const starAlpha = clamp((-sunElev + 0.02) / 0.28, 0, 1);
     this.colors.dayFactor = dayF;
     this.colors.sunsetFactor = sunsetF;
 
     // Base sky palette blended cleanly for time of day
     const zNight = new THREE.Color(0x0b1730);
-    const zDay = new THREE.Color(state.season === 'winter' ? 0x5c8dc4 : 0x2f7be0);
+    const zDay = new THREE.Color(state.season === 'winter' ? 0x5c8dc4 : 0x2a76dc);
     const zSunset = new THREE.Color(0x4b589c);
 
     const hNight = new THREE.Color(0x182b4a);
-    const hDay = new THREE.Color(state.season === 'winter' ? 0xd8e6f4 : state.season === 'autumn' ? 0xf2dfc8 : 0xcde6ff);
-    const hSunset = new THREE.Color(0xf6a26e);
+    const hDay = new THREE.Color(state.season === 'winter' ? 0xd8e6f4 : state.season === 'autumn' ? 0xf2dfc8 : 0xc8e3ff);
+    const hSunset = new THREE.Color(0xf69e68);
 
-    const sDay = new THREE.Color(0xfff3d4);
-    const sSunset = new THREE.Color(0xff9b52);
+    const sDay = new THREE.Color(0xfff1cf);
+    const sSunset = new THREE.Color(0xff964a);
 
     this.colors.zenith.copy(zNight).lerp(zDay, dayF).lerp(zSunset, sunsetF * 0.65);
     this.colors.horizon.copy(hNight).lerp(hDay, dayF).lerp(hSunset, sunsetF * 0.88);
@@ -243,17 +294,17 @@ export class SkySystem {
 
     // Weather cloud cover & atmosphere damping
     let cloudTarget = 0.36;
-    let fogBase = 0.00145;
+    let fogBase = 0.00178;
     if (state.weather === 'breeze') {
       cloudTarget = 0.56;
-      fogBase = 0.0016;
+      fogBase = 0.00192;
     } else if (state.weather === 'fog') {
       cloudTarget = 0.72;
-      fogBase = 0.0046;
+      fogBase = 0.0044;
       this.colors.zenith.lerp(this.colors.horizon, 0.58);
     } else if (state.weather === 'rain') {
       cloudTarget = 0.90;
-      fogBase = 0.0032;
+      fogBase = 0.0031;
       const rainGray = new THREE.Color(0x6e8094).multiplyScalar(0.35 + dayF * 0.7);
       this.colors.zenith.lerp(rainGray, 0.62);
       this.colors.horizon.lerp(rainGray, 0.50);
@@ -271,23 +322,37 @@ export class SkySystem {
     const snapZ = Math.round(playerPos.z * 0.5) * 2.0;
     this.sunLight.target.position.set(snapX, playerPos.y, snapZ);
     this.sunLight.position.set(
-      snapX + sunDir.x * 95,
-      playerPos.y + Math.max(12, sunDir.y * 95),
-      snapZ + sunDir.z * 95
+      snapX + sunDir.x * 92,
+      playerPos.y + Math.max(12, sunDir.y * 92),
+      snapZ + sunDir.z * 92
     );
     this.sunLight.color.copy(this.colors.sunColor);
     const weatherSunDim = state.weather === 'rain' ? 0.42 : state.weather === 'fog' ? 0.55 : 1.0;
-    this.sunLight.intensity = dayF * 2.65 * weatherSunDim;
+    this.sunLight.intensity = dayF * 2.85 * weatherSunDim;
 
     // Soft cool blue moonlight at night so forest silhouettes remain poetic & playable!
     this.moonLight.position.set(-sunDir.x * 80, Math.max(25, -sunDir.y * 80), -sunDir.z * 80);
     this.moonLight.intensity = starAlpha * 0.85;
 
-    // Hemisphere ambient fill adapts cleanly to time of day & season!
+    // Hemisphere ambient fill adapts cleanly alongside PMREM IBL!
     const groundTint = state.season === 'winter' ? 0x8ea4b8 : state.season === 'autumn' ? 0x705633 : 0x4c7036;
     this.hemiLight.color.copy(this.colors.zenith).lerp(new THREE.Color(0xffffff), 0.35);
     this.hemiLight.groundColor.setHex(groundTint).lerp(new THREE.Color(0x1f2f42), starAlpha * 0.65);
-    this.hemiLight.intensity = lerp(0.55, 1.32, dayF) * (state.weather === 'rain' ? 0.82 : 1.0);
+    this.hemiLight.intensity = lerp(0.42, 0.88, dayF) * (state.weather === 'rain' ? 0.85 : 1.0);
+    this.iblSkyMat.uniforms.uGroundColor.value.copy(this.hemiLight.groundColor);
+
+    // Re-bake live PMREMGenerator IBL whenever hour/season/weather changes noticeably!
+    if (this.pmrem) {
+      const iblKey = `${Math.round(state.timeOfDay * 1.5)}_${state.season}_${state.weather}`;
+      if (iblKey !== this.lastIblKey) {
+        this.lastIblKey = iblKey;
+        const nextRT = this.pmrem.fromScene(this.iblScene, 0.032);
+        if (this.iblEnvRT) this.iblEnvRT.dispose();
+        this.iblEnvRT = nextRT;
+        scene.environment = nextRT.texture;
+      }
+      scene.environmentIntensity = lerp(0.35, 0.82, dayF) * (state.weather === 'rain' ? 0.78 : 1.0);
+    }
 
     // Atmospheric distance fog blends horizon seamlessly
     this.colors.fogColor.copy(this.colors.horizon);

@@ -24,6 +24,8 @@ export interface HudCallbacks {
   onToggleAutoSeason: () => void;
   onCameraPresetSelect: (p: CameraPresetId) => void;
   onToggleDof: () => void;
+  onToggleAo: () => void;
+  onToggleGodRays: () => void;
   onTouchSettingsChange: () => void;
   onCamInput: () => void;
   onToggleMute: () => void;
@@ -153,6 +155,9 @@ export class GameHUD {
               </button>
               <button class="cam-zoom-btn" id="btn-zoom-in" title="Zoomer (+)" aria-label="Zoomer">+</button>
               <button class="cam-zoom-btn" id="btn-zoom-out" title="Dézoomer (-)" aria-label="Dézoomer">−</button>
+              <button class="cam-pill-btn" id="btn-quality-quick" title="Basculer Qualité Élevée (GTAO) / Moyenne">
+                <span id="quality-quick-label">Élevée</span>
+              </button>
             </div>
           </div>
 
@@ -251,9 +256,11 @@ export class GameHUD {
           </div>
 
           <div class="drawer-section">
-            <div class="drawer-title"><span>Performance Mobile</span></div>
+            <div class="drawer-title"><span>Qualité & Rendu</span></div>
             <div class="chip-grid three" id="quality-chips"></div>
             <div class="chip-grid" style="margin-top:8px">
+              <button class="chip" id="chip-ao">Ombres AO (GTAO)</button>
+              <button class="chip" id="chip-godrays">Rayons solaires</button>
               <button class="chip" id="chip-autores">Résolution auto</button>
               <button class="chip" id="chip-fps">Afficher FPS</button>
             </div>
@@ -464,6 +471,20 @@ export class GameHUD {
     });
     this.root.querySelector('#chip-dof')!.addEventListener('click', () => {
       this.cb.onToggleDof();
+      this.syncDrawerUi();
+    });
+    this.root.querySelector('#chip-ao')!.addEventListener('click', () => {
+      this.cb.onToggleAo();
+      this.syncDrawerUi();
+    });
+    this.root.querySelector('#chip-godrays')!.addEventListener('click', () => {
+      this.cb.onToggleGodRays();
+      this.syncDrawerUi();
+    });
+    this.root.querySelector('#btn-quality-quick')!.addEventListener('click', () => {
+      this.haptic(8);
+      const next: QualityId = this.state.quality === 'ultra' ? 'balanced' : 'ultra';
+      this.cb.onQualityChange(next);
       this.syncDrawerUi();
     });
 
@@ -757,6 +778,14 @@ export class GameHUD {
     const shortLabel = this.root.querySelector('#cam-short-label');
     if (shortLabel) shortLabel.textContent = CAMERA_PRESETS[this.player.cameraPreset].shortLabel;
 
+    const quickLabel = this.root.querySelector('#quality-quick-label');
+    if (quickLabel) {
+      quickLabel.textContent =
+        this.state.quality === 'ultra' && this.state.aoEnabled
+          ? 'Élevée · AO'
+          : QUALITY_PRESETS[this.state.quality].label;
+    }
+
     this.root.querySelector('#chip-autofollow')?.classList.toggle('active', this.state.autoCameraFollow);
     this.root.querySelector('#chip-inverty')?.classList.toggle('active', this.state.invertY);
     this.root.querySelector('#chip-haptics')?.classList.toggle('active', this.state.hapticsEnabled);
@@ -766,6 +795,8 @@ export class GameHUD {
     this.root.querySelector('#chip-auto-season')?.classList.toggle('active', this.state.autoSeason);
     this.root.querySelector('#chip-fps')?.classList.toggle('active', this.state.showFps);
     this.root.querySelector('#chip-dof')?.classList.toggle('active', this.state.dofEnabled);
+    this.root.querySelector('#chip-ao')?.classList.toggle('active', this.state.aoEnabled && QUALITY_PRESETS[this.state.quality].aoEnabled);
+    this.root.querySelector('#chip-godrays')?.classList.toggle('active', this.state.godRaysEnabled && QUALITY_PRESETS[this.state.quality].godRaysEnabled);
 
     this.root.querySelectorAll('[data-camera]').forEach((el) => {
       el.classList.toggle('active', (el as HTMLElement).dataset.camera === this.player.cameraPreset);

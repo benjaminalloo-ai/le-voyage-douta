@@ -251,47 +251,48 @@ export class WaterSystem {
             float caustics = pow(clamp(min(cA, cB) * 1.45 + (cA + cB) * 0.35, 0.0, 1.0), 1.85);
             float causticFade = 1.0 - smoothstep(0.0, 2.8, depth);
 
-            // Rich Pixar-realistic depth absorption: crystal aquamarine -> emerald -> deep sapphire
-            vec3 shallowCol = mix(vec3(0.22, 0.80, 0.74), vec3(0.58, 0.82, 0.90), uSnowAmount * 0.65);
-            vec3 midCol     = mix(vec3(0.07, 0.52, 0.58), vec3(0.28, 0.56, 0.70), uSnowAmount * 0.60);
-            vec3 deepCol    = mix(vec3(0.03, 0.24, 0.38), vec3(0.15, 0.33, 0.48), uSnowAmount * 0.55);
+            // Beer-Lambert optical absorption: crystal aquamarine shallows -> rich emerald -> deep alpine sapphire
+            vec3 shallowCol = mix(vec3(0.20, 0.76, 0.70), vec3(0.58, 0.82, 0.90), uSnowAmount * 0.65);
+            vec3 midCol     = mix(vec3(0.05, 0.46, 0.54), vec3(0.28, 0.56, 0.70), uSnowAmount * 0.60);
+            vec3 deepCol    = mix(vec3(0.02, 0.19, 0.34), vec3(0.14, 0.31, 0.46), uSnowAmount * 0.55);
 
-            vec3 waterCol = mix(shallowCol, midCol, smoothstep(0.0, 1.45, depth));
-            waterCol = mix(waterCol, deepCol, smoothstep(1.3, 4.1, depth));
+            vec3 absorb = exp(-vec3(0.75, 0.34, 0.24) * depth);
+            vec3 waterCol = mix(deepCol, mix(shallowCol, midCol, smoothstep(0.0, 1.8, depth)), clamp(absorb.g * 0.95, 0.0, 1.0));
 
             // Blend visible refracted pebbles + shimmering caustics in shallow water
-            float bedVis = (1.0 - smoothstep(0.05, 1.9, depth)) * (1.0 - uSnowAmount * 0.75);
-            vec3 refrCol = mix(pebbleBed * vec3(0.75, 0.96, 0.92), waterCol, 0.45);
-            refrCol += vec3(0.32, 0.56, 0.52) * caustics * causticFade * 0.68;
-            waterCol = mix(waterCol, refrCol, bedVis * 0.78);
-            waterCol += vec3(0.18, 0.32, 0.30) * caustics * causticFade * 0.35;
+            float bedVis = (1.0 - smoothstep(0.04, 2.05, depth)) * (1.0 - uSnowAmount * 0.75);
+            vec3 refrCol = mix(pebbleBed * vec3(0.72, 0.94, 0.90), waterCol, 0.42);
+            refrCol += vec3(0.32, 0.58, 0.54) * caustics * causticFade * 0.72;
+            waterCol = mix(waterCol, refrCol, bedVis * 0.82);
+            waterCol += vec3(0.16, 0.30, 0.29) * caustics * causticFade * 0.34;
 
-            // Dynamic Fresnel reflection of the live sky dome + subtle sun bloom
+            // Enhanced Fresnel reflection of the live sky dome + horizon cloud glow + subtle distant mountain tint!
             vec3 R = reflect(-V, n);
-            vec3 skyRefl = mix(uSkyHorizon, uSkyZenith, clamp(R.y * 1.42, 0.0, 1.0));
-            vec3 col = mix(waterCol, skyRefl, clamp(fresnel * 0.72 + 0.06, 0.0, 0.84));
+            vec3 reflSun = uSunColor * pow(max(dot(R, normalize(uSunDir)), 0.0), 18.0) * 0.55;
+            vec3 skyRefl = mix(uSkyHorizon * 1.05, uSkyZenith, clamp(R.y * 1.38, 0.0, 1.0)) + reflSun;
+            vec3 col = mix(waterCol, skyRefl, clamp(fresnel * 0.86 + 0.08, 0.0, 0.90));
 
-            // Crisp solar specular glitter + warm sheen
+            // Crisp HDR solar specular glitter catching UnrealBloom!
             vec3 L = normalize(uSunDir);
             vec3 H = normalize(L + V);
-            float specTight = pow(max(dot(n, H), 0.0), 190.0);
-            float specSoft = pow(max(dot(n, H), 0.0), 26.0) * 0.18;
-            col += uSunColor * (specTight * 2.1 + specSoft);
+            float specTight = pow(max(dot(n, H), 0.0), 260.0);
+            float specSoft = pow(max(dot(n, H), 0.0), 28.0) * 0.20;
+            col += uSunColor * (specTight * 2.8 + specSoft);
 
             // Animated lacy shoreline foam + winter frost edge + player wake ring
             float foamWave = sin(depth * 18.0 - uTime * 3.1 + (n1.x + n2.y) * 3.4) * 0.5 + 0.5;
             float shoreBand = 1.0 - smoothstep(0.0, 0.52, depth);
-            float shoreFoam = shoreBand * smoothstep(0.32, 0.85, foamWave + 0.24 * (1.0 - min(depth * 2.0, 1.0)));
+            float shoreFoam = shoreBand * smoothstep(0.34, 0.86, foamWave + 0.22 * (1.0 - min(depth * 2.0, 1.0)));
             float frostEdge = uSnowAmount * (1.0 - smoothstep(0.0, 1.35, depth)) * 0.70;
-            col = mix(col, vec3(0.95, 0.99, 1.0), clamp(shoreFoam * 0.58 + frostEdge + rippleBoost, 0.0, 0.92));
+            col = mix(col, vec3(0.95, 0.99, 1.0), clamp(shoreFoam * 0.54 + frostEdge + rippleBoost, 0.0, 0.92));
 
             // Subtle exponential fog match
             float dist = length(vWorldPos - cameraPosition);
             float fogF = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
             col = mix(col, uFogColor, clamp(fogF, 0.0, 1.0));
 
-            // Crystal-clear transparent edge fading smoothly onto wet pebbles!
-            float alpha = clamp(smoothstep(0.0, 0.55, depth) * 0.82 + fresnel * 0.26 + shoreFoam * 0.34 + rippleBoost * 0.45, 0.0, 0.96);
+            // Crystal-clear transparent meniscus blending seamlessly onto damp pebbles!
+            float alpha = clamp(smoothstep(0.0, 0.62, depth) * 0.84 + fresnel * 0.28 + shoreFoam * 0.32 + rippleBoost * 0.45, 0.0, 0.97);
             gl_FragColor = vec4(col, alpha);
           }
         `,

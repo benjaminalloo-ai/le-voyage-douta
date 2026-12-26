@@ -34,6 +34,8 @@ export interface WorldState {
   cameraPreset: CameraPresetId;
   dofEnabled: boolean;
   dofStrength: number; // 0..1.5
+  aoEnabled: boolean;
+  godRaysEnabled: boolean;
   windStrength: number; // 0.15..1.5
   windAngle: number; // radians
   snowAmount: number; // 0..1 smooth winter snow cover
@@ -74,6 +76,9 @@ export interface QualityPreset {
   shadowMapSize: number;
   shadowsEnabled: boolean;
   dofEnabled: boolean;
+  aoEnabled: boolean;
+  bloomEnabled: boolean;
+  godRaysEnabled: boolean;
   grassCount: number;
   flowerCount: number;
   particleScale: number;
@@ -89,6 +94,9 @@ export const QUALITY_PRESETS: Record<QualityId, QualityPreset> = {
     shadowMapSize: 512,
     shadowsEnabled: false,
     dofEnabled: false,
+    aoEnabled: false,
+    bloomEnabled: false,
+    godRaysEnabled: false,
     grassCount: 3400,
     flowerCount: 700,
     particleScale: 0.55,
@@ -97,30 +105,36 @@ export const QUALITY_PRESETS: Record<QualityId, QualityPreset> = {
     viewDistance: 330,
   },
   balanced: {
-    label: 'Équilibré',
+    label: 'Moyenne',
     dprCap: 1.5,
     shadowMapSize: 1024,
     shadowsEnabled: true,
     dofEnabled: true,
-    grassCount: 7800,
-    flowerCount: 1500,
+    aoEnabled: false,
+    bloomEnabled: true,
+    godRaysEnabled: true,
+    grassCount: 8200,
+    flowerCount: 1600,
     particleScale: 1.0,
     fogDensityMult: 1.0,
-    lodDistance: 108,
+    lodDistance: 112,
     viewDistance: 480,
   },
   ultra: {
-    label: 'Ultra',
+    label: 'Élevée',
     dprCap: 2.0,
     shadowMapSize: 2048,
     shadowsEnabled: true,
     dofEnabled: true,
-    grassCount: 13800,
-    flowerCount: 2600,
+    aoEnabled: true,
+    bloomEnabled: true,
+    godRaysEnabled: true,
+    grassCount: 14500,
+    flowerCount: 2800,
     particleScale: 1.35,
-    fogDensityMult: 0.85,
-    lodDistance: 148,
-    viewDistance: 580,
+    fogDensityMult: 0.96,
+    lodDistance: 155,
+    viewDistance: 600,
   },
 };
 

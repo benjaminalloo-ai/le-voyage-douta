@@ -10,7 +10,7 @@ import {
 } from './core/types';
 import { RECIPE_MAP, RESOURCES, TRADE_MAP, type CraftRecipe } from './core/craftingData';
 import { clamp, lerp } from './core/noise';
-import { DistanceBlurPass } from './core/dofPostPass';
+import { PhotorealPostPipeline } from './core/postPipeline';
 import { TerrainSystem } from './world/terrainSystem';
 import { SkySystem } from './environment/skySystem';
 import { WaterSystem } from './water/waterSystem';
@@ -71,19 +71,23 @@ async function bootstrap() {
   const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.innerWidth < 960;
   const prefs = loadPrefs();
   const weakHardware = isMobile && (navigator.hardwareConcurrency || 8) <= 4;
+  const defaultQuality: QualityId = prefs.quality ?? (weakHardware ? 'eco' : isMobile ? 'balanced' : 'ultra');
+  const defPreset = QUALITY_PRESETS[defaultQuality];
 
   const state: WorldState = {
-    timeOfDay: 10.6,
+    timeOfDay: 9.6, // crisp raking morning sunlight carving bevels & reliefs!
     autoTime: true,
     timeSpeed: 24 / 720,
     season: 'spring',
     seasonBlend: 0.45,
     autoSeason: false,
     weather: 'clear',
-    quality: prefs.quality ?? (weakHardware ? 'eco' : 'balanced'),
+    quality: defaultQuality,
     cameraPreset: 'balanced',
-    dofEnabled: true,
+    dofEnabled: defPreset.dofEnabled,
     dofStrength: 1.0,
+    aoEnabled: defPreset.aoEnabled,
+    godRaysEnabled: defPreset.godRaysEnabled,
     windStrength: 0.55,
     windAngle: 0.42,
     snowAmount: 0,
@@ -107,7 +111,7 @@ async function bootstrap() {
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -123,13 +127,13 @@ async function bootstrap() {
 
   const initVp = getViewportSize();
   const camera = new THREE.PerspectiveCamera(58, initVp.w / initVp.h, 0.2, 1100);
-  const dofPass = new DistanceBlurPass(renderer, initVp.w, initVp.h);
+  const postPipeline = new PhotorealPostPipeline(renderer, scene, camera, initVp.w, initVp.h);
 
   let dprScale = 1.0;
   let lastResizeW = initVp.w;
   let lastResizeH = initVp.h;
 
-  const syncRendererSize = (forceDofResize = false) => {
+  const syncRendererSize = (forcePostResize = false) => {
     const { w, h } = getViewportSize();
     const preset = QUALITY_PRESETS[state.quality];
     const targetDpr = clamp(
@@ -138,14 +142,14 @@ async function bootstrap() {
       preset.dprCap
     );
     const changed = w !== lastResizeW || h !== lastResizeH || Math.abs(renderer.getPixelRatio() - targetDpr) > 0.04;
-    if (changed || forceDofResize) {
+    if (changed || forcePostResize) {
       lastResizeW = w;
       lastResizeH = h;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setPixelRatio(targetDpr);
       renderer.setSize(w, h, false);
-      dofPass.resize(w, h);
+      postPipeline.resize(w, h);
     }
   };
 
@@ -161,6 +165,8 @@ async function bootstrap() {
       sky.sunLight.shadow.map = null;
     }
     state.dofEnabled = preset.dofEnabled;
+    state.aoEnabled = preset.aoEnabled;
+    state.godRaysEnabled = preset.godRaysEnabled;
     syncRendererSize(true);
     savePrefs(state);
   };
@@ -183,7 +189,7 @@ async function bootstrap() {
   const terrain = new TerrainSystem();
   scene.add(terrain.group);
 
-  const sky = new SkySystem(scene);
+  const sky = new SkySystem(scene, renderer);
   const water = new WaterSystem(terrain.heightTexture);
   scene.add(water.group);
 
@@ -286,6 +292,12 @@ async function bootstrap() {
     },
     onToggleDof: () => {
       state.dofEnabled = !state.dofEnabled;
+    },
+    onToggleAo: () => {
+      state.aoEnabled = !state.aoEnabled;
+    },
+    onToggleGodRays: () => {
+      state.godRaysEnabled = !state.godRaysEnabled;
     },
     onTouchSettingsChange: () => {
       savePrefs(state);
@@ -521,9 +533,27 @@ async function bootstrap() {
     setRainbow: (v: number) => {
       state.rainbowStrength = v;
     },
+    setQuality: (q: QualityId) => {
+      applyQuality(q);
+      hud.syncDrawerUi();
+    },
+    setAo: (on: boolean) => {
+      state.aoEnabled = on;
+      hud.syncDrawerUi();
+    },
+    setGodRays: (on: boolean) => {
+      state.godRaysEnabled = on;
+      hud.syncDrawerUi();
+    },
     getStats: () => ({
-      dofSupported: dofPass.supported,
-      dofEnabled: state.dofEnabled,
+      composerSupported: postPipeline.supported,
+      gtaoSupported: Boolean(postPipeline.gtaoPass),
+      aoEnabled: state.aoEnabled,
+      godRaysEnabled: state.godRaysEnabled,
+      hasIbl: Boolean(scene.environment),
+      quality: state.quality,
+      shadowMapSize: sky.sunLight.shadow.mapSize.x,
+      exposure: renderer.toneMappingExposure,
       cameraPreset: player.cameraPreset,
       camDist: player.camDist,
       dpr: renderer.getPixelRatio(),
@@ -643,8 +673,13 @@ async function bootstrap() {
       hudTick = 0;
     }
 
-    const useDof = state.dofEnabled && preset.dofEnabled && player.cameraPreset !== 'first_person';
-    dofPass.render(scene, camera, Math.max(2.0, player.camDist), useDof, state.dofStrength);
+    const weatherDamp = state.weather === 'rain' ? 0.35 : state.weather === 'fog' ? 0.6 : 1.0;
+    postPipeline.render(camera, sky.colors.sunDir, sky.colors.sunColor, sky.colors.dayFactor, sky.colors.sunsetFactor, weatherDamp, {
+      aoEnabled: state.aoEnabled && preset.aoEnabled,
+      bloomEnabled: preset.bloomEnabled,
+      godRaysEnabled: state.godRaysEnabled && preset.godRaysEnabled,
+      directFallback: state.quality === 'eco',
+    });
   };
 
   requestAnimationFrame(animate);
