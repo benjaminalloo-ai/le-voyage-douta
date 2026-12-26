@@ -14,7 +14,9 @@ import {
 import { seededRng, fbm2D } from '../core/noise';
 import type { ColliderCircle, QualityPreset, WorldState } from '../core/types';
 
-interface MeshPart {
+import type { ResourceId } from '../core/craftingData';
+
+export interface MeshPart {
   geometry: THREE.BufferGeometry;
   material: THREE.MeshStandardMaterial;
   name: string;
@@ -24,6 +26,17 @@ interface MeshPart {
   isMaple: boolean;
   isFlower: boolean;
   isRock: boolean;
+}
+
+export interface HarvestNode {
+  id: string;
+  resource: ResourceId;
+  x: number;
+  y: number;
+  z: number;
+  baseQty: number;
+  cooldownUntil: number;
+  visualGroup?: THREE.Group;
 }
 
 function makeEmberTexture(): THREE.CanvasTexture {
@@ -42,13 +55,33 @@ function makeEmberTexture(): THREE.CanvasTexture {
   return t;
 }
 
+interface BurstParticle {
+  life: number;
+  maxLife: number;
+  vx: number;
+  vy: number;
+  vz: number;
+}
+
 export class WorldAssets {
   public readonly group = new THREE.Group();
   public readonly colliders: ColliderCircle[] = [];
   public readonly cairnGems: THREE.Mesh[] = [];
   public readonly lilyPositions: THREE.Vector3[] = [];
+  public readonly harvestNodes: HarvestNode[] = [];
+  private readonly modelLibrary = new Map<string, MeshPart[]>();
+
+  private harvestRing: THREE.Mesh;
+  private burstPoints: THREE.Points;
+  private burstData: BurstParticle[] = [];
+  private burstPos: Float32Array;
+  private burstCol: Float32Array;
+  private burstCursor = 0;
 
   private foliageMats: THREE.MeshStandardMaterial[] = [];
+  private crystalMats: THREE.MeshStandardMaterial[] = [];
+  private windowGlassMats: THREE.MeshStandardMaterial[] = [];
+  private lanternGlowMats: THREE.MeshStandardMaterial[] = [];
   private grassMeshes: THREE.InstancedMesh[] = [];
   private flowerMeshes: THREE.InstancedMesh[] = [];
   private grassMaxPerVariant = 6900;
@@ -90,6 +123,104 @@ export class WorldAssets {
 
   constructor() {
     this.group.name = 'Forest_Assets';
+
+    // Glowing golden ground ring highlighting the nearest harvestable node
+    const rg = new THREE.RingGeometry(0.85, 1.15, 28);
+    rg.rotateX(-Math.PI / 2);
+    this.harvestRing = new THREE.Mesh(
+      rg,
+      new THREE.MeshBasicMaterial({
+        color: 0xffd56a,
+        transparent: true,
+        opacity: 0.78,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    this.harvestRing.visible = false;
+    this.harvestRing.renderOrder = 5;
+    this.group.add(this.harvestRing);
+
+    // Lightweight reusable particle pool for harvest & build bursts
+    const bCount = 72;
+    this.burstPos = new Float32Array(bCount * 3);
+    this.burstCol = new Float32Array(bCount * 3);
+    for (let i = 0; i < bCount; i++) {
+      this.burstPos[i * 3 + 1] = -999;
+      this.burstData.push({ life: 0, maxLife: 1, vx: 0, vy: 0, vz: 0 });
+    }
+    const bg = new THREE.BufferGeometry();
+    bg.setAttribute('position', new THREE.BufferAttribute(this.burstPos, 3));
+    bg.setAttribute('color', new THREE.BufferAttribute(this.burstCol, 3));
+    this.burstPoints = new THREE.Points(
+      bg,
+      new THREE.PointsMaterial({
+        map: makeEmberTexture(),
+        size: 0.52,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+      })
+    );
+    this.burstPoints.frustumCulled = false;
+    this.group.add(this.burstPoints);
+  }
+
+  public getModelParts(key: string): MeshPart[] | undefined {
+    return this.modelLibrary.get(key);
+  }
+
+  public burst(pos: THREE.Vector3, hexColor: string | number, count = 18): void {
+    const col = new THREE.Color(hexColor);
+    for (let i = 0; i < count; i++) {
+      const idx = this.burstCursor;
+      this.burstCursor = (this.burstCursor + 1) % this.burstData.length;
+      const p = this.burstData[idx];
+      p.life = 0.001;
+      p.maxLife = 0.55 + Math.random() * 0.45;
+      const a = Math.random() * Math.PI * 2;
+      const spd = 1.6 + Math.random() * 3.4;
+      p.vx = Math.cos(a) * spd;
+      p.vy = 2.6 + Math.random() * 3.2;
+      p.vz = Math.sin(a) * spd;
+      this.burstPos[idx * 3] = pos.x + (Math.random() - 0.5) * 0.6;
+      this.burstPos[idx * 3 + 1] = pos.y + 0.6;
+      this.burstPos[idx * 3 + 2] = pos.z + (Math.random() - 0.5) * 0.6;
+      this.burstCol[idx * 3] = col.r;
+      this.burstCol[idx * 3 + 1] = col.g;
+      this.burstCol[idx * 3 + 2] = col.b;
+    }
+    this.burstPoints.geometry.attributes.position.needsUpdate = true;
+    this.burstPoints.geometry.attributes.color.needsUpdate = true;
+  }
+
+  public findNearestHarvestNode(x: number, z: number, elapsed: number, maxDist = 5.2): HarvestNode | null {
+    let best: HarvestNode | null = null;
+    let bestSq = maxDist * maxDist;
+    for (let i = 0; i < this.harvestNodes.length; i++) {
+      const n = this.harvestNodes[i];
+      if (elapsed < n.cooldownUntil) continue;
+      const dx = n.x - x;
+      const dz = n.z - z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < bestSq) {
+        bestSq = dSq;
+        best = n;
+      }
+    }
+    return best;
+  }
+
+  public setHighlightedNode(node: HarvestNode | null, elapsed: number): void {
+    if (!node) {
+      this.harvestRing.visible = false;
+      return;
+    }
+    this.harvestRing.visible = true;
+    this.harvestRing.position.set(node.x, node.y + 0.14, node.z);
+    const pulse = 0.92 + Math.sin(elapsed * 5.0) * 0.12;
+    this.harvestRing.scale.setScalar(pulse);
   }
 
   public async loadAndPopulate(
@@ -111,7 +242,7 @@ export class WorldAssets {
       'fern',
       'mushroom_cluster',
       'stone_cairn',
-      // Upgraded V2 bridge + 17 new Blender nature/story assets (18 -> total 30!)
+      // Upgraded V2 bridge + 17 V2 Blender nature/story assets (18)
       'wood_bridge',
       'grass_clump_1',
       'grass_clump_2',
@@ -130,9 +261,20 @@ export class WorldAssets {
       'ancient_arch',
       'bench_log',
       'campfire_ring',
+      // V3 Crafting, Harvesting & Houses (9 -> total 39!)
+      'crystal_node',
+      'craft_crate',
+      'craft_lantern_post',
+      'craft_fence',
+      'craft_well',
+      'craft_workbench',
+      'house_cabin',
+      'house_stone',
+      'house_villa',
     ];
 
-    const loaded = new Map<string, MeshPart[]>();
+    const loaded = this.modelLibrary;
+    loaded.clear();
     for (let i = 0; i < assetNames.length; i++) {
       const name = assetNames[i];
       onProgress(Math.round((i / assetNames.length) * 68), `Chargement : ${name.replace(/_/g, ' ')}…`);
@@ -188,7 +330,30 @@ export class WorldAssets {
             }
           }
 
-          if (isGrass) {
+          const isCrystal = mName.includes('crystal_emerald');
+          const isWindowGlass = mName.includes('_window');
+          const isLanternGlow = mName.includes('lantern_glow');
+
+          if (isCrystal) {
+            mat.color.setHex(0x10a87b);
+            mat.emissive.setHex(0x0a7656);
+            mat.emissiveIntensity = 0.42;
+            mat.roughness = 0.14;
+            mat.metalness = 0.18;
+            this.crystalMats.push(mat);
+          } else if (isWindowGlass) {
+            mat.color.setHex(0x304250);
+            mat.emissive.setHex(0xff9f28);
+            mat.emissiveIntensity = 0.06;
+            mat.roughness = 0.16;
+            mat.metalness = 0.34;
+            this.windowGlassMats.push(mat);
+          } else if (isLanternGlow) {
+            mat.color.setHex(0xffc952);
+            mat.emissive.setHex(0xff961e);
+            mat.emissiveIntensity = 0.35;
+            this.lanternGlowMats.push(mat);
+          } else if (isGrass) {
             mat.roughness = 0.78;
             this.injectWindAndSeasonShader(mat, true, false, true, false, true);
             this.foliageMats.push(mat);
@@ -207,7 +372,11 @@ export class WorldAssets {
             mName.includes('log') ||
             mName.includes('bridge') ||
             mName.includes('wood') ||
-            mName.includes('bench')
+            mName.includes('bench') ||
+            mName.includes('roof') ||
+            mName.includes('stone') ||
+            mName.includes('crate') ||
+            mName.includes('fence')
           ) {
             this.injectSnowShader(mat);
           }
@@ -557,10 +726,12 @@ export class WorldAssets {
         dummy.scale.setScalar(0.8 + rng() * 0.95);
         dummy.updateMatrix();
         bushMats.push(dummy.matrix.clone());
+        if (bushMats.length % 4 === 0) this.harvestNodes.push({ id: `plant_${i}`, resource: 'plant', x, y, z, baseQty: 2, cooldownUntil: 0 });
       } else if (roll < 0.27 && berryMats.length < 240 && ny > 0.78 && biome !== 'highland') {
         dummy.scale.setScalar(0.8 + rng() * 0.65);
         dummy.updateMatrix();
         berryMats.push(dummy.matrix.clone());
+        if (berryMats.length % 2 === 0) this.harvestNodes.push({ id: `berry_${i}`, resource: 'berry', x, y, z, baseQty: 2, cooldownUntil: 0 });
       } else if (
         roll < 0.42 &&
         Math.hypot(x, z - 38) > 14 &&
@@ -575,26 +746,34 @@ export class WorldAssets {
         if (big) boulder2Mats.push(dummy.matrix.clone());
         else boulder1Mats.push(dummy.matrix.clone());
         this.colliders.push({ x, z, r: (big ? 1.85 : 1.15) * s });
+        if ((boulder1Mats.length + boulder2Mats.length) % 2 === 0) {
+          this.harvestNodes.push({ id: `stone_${i}`, resource: 'stone', x, y, z, baseQty: big ? 3 : 2, cooldownUntil: 0 });
+        }
       } else if (roll < 0.49 && biome === 'forest' && ny > 0.84 && stumpMats.length < 140) {
         dummy.scale.setScalar(0.75 + rng() * 0.55);
         dummy.updateMatrix();
         stumpMats.push(dummy.matrix.clone());
+        this.harvestNodes.push({ id: `wood_st_${i}`, resource: 'wood', x, y, z, baseQty: 2, cooldownUntil: 0 });
       } else if (roll < 0.55 && biome === 'forest' && ny > 0.86 && logMats.length < 110) {
         dummy.scale.setScalar(0.85 + rng() * 0.55);
         dummy.updateMatrix();
         logMats.push(dummy.matrix.clone());
+        this.harvestNodes.push({ id: `wood_lg_${i}`, resource: 'wood', x, y, z, baseQty: 3, cooldownUntil: 0 });
       } else if (roll < 0.80 && (biome === 'forest' || biome === 'bank') && ny > 0.75 && fernMats.length < 620) {
         dummy.scale.setScalar(0.95 + rng() * 0.95);
         dummy.updateMatrix();
         fernMats.push(dummy.matrix.clone());
+        if (fernMats.length % 5 === 0) this.harvestNodes.push({ id: `fern_${i}`, resource: 'plant', x, y, z, baseQty: 2, cooldownUntil: 0 });
       } else if (roll < 0.90 && biome === 'forest' && ny > 0.84 && shroomMats.length < 220) {
         dummy.scale.setScalar(0.8 + rng() * 0.7);
         dummy.updateMatrix();
         shroomMats.push(dummy.matrix.clone());
+        if (shroomMats.length % 2 === 0) this.harvestNodes.push({ id: `mush_${i}`, resource: 'mushroom', x, y, z, baseQty: 2, cooldownUntil: 0 });
       } else if (biome === 'forest' && ny > 0.84 && chanterelleMats.length < 180) {
         dummy.scale.setScalar(0.9 + rng() * 0.7);
         dummy.updateMatrix();
         chanterelleMats.push(dummy.matrix.clone());
+        this.harvestNodes.push({ id: `chant_${i}`, resource: 'mushroom', x, y, z, baseQty: 2, cooldownUntil: 0 });
       }
     }
 
@@ -608,6 +787,79 @@ export class WorldAssets {
       dummy.scale.setScalar(0.95 + rng() * 0.8);
       dummy.updateMatrix();
       chanterelleMats.push(dummy.matrix.clone());
+      if (i % 2 === 0) this.harvestNodes.push({ id: `chant_trail_${i}`, resource: 'mushroom', x, y, z, baseQty: 2, cooldownUntil: 0 });
+    }
+
+    // Guaranteed visible starter harvestables right around Clairière du Départ so players can gather immediately!
+    const starterProps: [string, ResourceId, number, number, number, number][] = [
+      ['stump', 'wood', -6.5, 27.5, 1.05, 2],
+      ['fallen_log', 'wood', 9.5, 29.0, 0.95, 3],
+      ['boulder_1', 'stone', 7.2, 22.8, 0.92, 2],
+      ['berry_bush', 'berry', -5.8, 22.0, 1.05, 2],
+      ['bush', 'plant', -10.5, 28.0, 0.95, 2],
+      ['shelf_mushrooms', 'mushroom', -8.8, 24.5, 1.15, 2],
+    ];
+    for (let i = 0; i < starterProps.length; i++) {
+      const [key, res, sx, sz, sc, qty] = starterProps[i];
+      const sy = getTerrainHeight(sx, sz);
+      const g = new THREE.Group();
+      const yOff = key === 'fallen_log' ? -0.24 : -0.06;
+      g.position.set(sx, sy + yOff, sz);
+      g.rotation.y = i * 1.1;
+      g.scale.setScalar(sc);
+      for (const p of loaded.get(key)!) {
+        const mesh = new THREE.Mesh(p.geometry, p.material);
+        mesh.castShadow = !p.isFoliage;
+        mesh.receiveShadow = true;
+        g.add(mesh);
+      }
+      this.group.add(g);
+      this.harvestNodes.push({ id: `starter_${i}`, resource: res, x: sx, y: sy, z: sz, baseQty: qty, cooldownUntil: 0, visualGroup: g });
+    }
+
+    // Glowing Emerald Crystal clusters near waterfalls, ruins, camp, ridges & clearing edge!
+    const crystalSpots: [number, number][] = [
+      [8.5, 25.0],
+      [29.0, 15.5],
+      [-60.5, 32.5],
+      [-72.0, -24.0],
+      [-9.5, -118.0],
+      [-15.0, -96.0],
+      [-112.0, -238.0],
+      [106.0, 8.0],
+      [12.0, 102.0],
+      [-96.0, 122.0],
+      [-130.0, 88.0],
+      [-154.0, -158.0],
+      [-38.0, -52.0],
+      [22.0, -68.0],
+      [-8.0, 82.0],
+      [34.0, 26.0],
+    ];
+    const crystalParts = loaded.get('crystal_node')!;
+    for (let i = 0; i < crystalSpots.length; i++) {
+      const [cx, cz] = crystalSpots[i];
+      const cy = getTerrainHeight(cx, cz);
+      const cg = new THREE.Group();
+      cg.position.set(cx, cy - 0.06, cz);
+      cg.rotation.y = i * 0.9;
+      cg.scale.setScalar(1.0 + (i % 3) * 0.14);
+      for (const p of crystalParts) {
+        const mesh = new THREE.Mesh(p.geometry, p.material);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        cg.add(mesh);
+      }
+      this.group.add(cg);
+      this.harvestNodes.push({ id: `crystal_${i}`, resource: 'crystal', x: cx, y: cy, z: cz, baseQty: 1, cooldownUntil: 0, visualGroup: cg });
+    }
+
+    // Also allow harvesting wood from framed oaks!
+    for (let i = 0; i < this.oakPositions.length; i++) {
+      if (i < 16 || i % 7 === 0) {
+        const op = this.oakPositions[i];
+        this.harvestNodes.push({ id: `oak_w_${i}`, resource: 'wood', x: op.x, y: op.y, z: op.z, baseQty: 2, cooldownUntil: 0 });
+      }
     }
 
     // Extra lush reeds hugging Willow Grove & Lake shoreline
@@ -623,6 +875,7 @@ export class WorldAssets {
         dummy.scale.setScalar(0.95 + rng() * 0.65);
         dummy.updateMatrix();
         reedsMats.push(dummy.matrix.clone());
+        if (i % 4 === 0) this.harvestNodes.push({ id: `reed_${i}`, resource: 'plant', x, y, z, baseQty: 2, cooldownUntil: 0 });
       }
     }
 
@@ -997,6 +1250,21 @@ export class WorldAssets {
     this.sharedUniforms.uPineSnow.value = state.snowAmount;
 
     // Smooth seasonal foliage & maple tints
+    // Dynamic day/night glow for emerald crystals, cottage windows & lantern posts (warm amber at night, crisp glass/gems in day!)
+    const nightAmt = Math.max(0, Math.min(1, 1.05 - dayFactor * 1.25));
+    const winEmit = 0.05 + nightAmt * 1.15;
+    for (let i = 0; i < this.windowGlassMats.length; i++) {
+      this.windowGlassMats[i].emissiveIntensity = winEmit;
+    }
+    const lanEmit = 0.30 + nightAmt * 1.20;
+    for (let i = 0; i < this.lanternGlowMats.length; i++) {
+      this.lanternGlowMats[i].emissiveIntensity = lanEmit;
+    }
+    const cryEmit = 0.38 + nightAmt * 0.72 + Math.sin(elapsed * 2.4) * 0.08;
+    for (let i = 0; i < this.crystalMats.length; i++) {
+      this.crystalMats[i].emissiveIntensity = cryEmit;
+    }
+
     const sb = ((state.seasonBlend % 4) + 4) % 4;
     if (sb < 1) {
       this.baseFoliageColor.copy(this.springTint).lerp(this.summerTint, sb);
@@ -1052,6 +1320,35 @@ export class WorldAssets {
       const g = this.cairnGems[i];
       g.rotation.y = elapsed * 1.1 + i;
       g.position.y += Math.sin(elapsed * 2.2 + i) * 0.0012;
+    }
+
+    // Update harvest/build burst particle physics
+    let anyBurst = false;
+    for (let i = 0; i < this.burstData.length; i++) {
+      const p = this.burstData[i];
+      if (p.life <= 0) continue;
+      anyBurst = true;
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        p.life = 0;
+        this.burstPos[i * 3 + 1] = -999;
+      } else {
+        p.vy -= 9.5 * dt;
+        this.burstPos[i * 3] += p.vx * dt;
+        this.burstPos[i * 3 + 1] += p.vy * dt;
+        this.burstPos[i * 3 + 2] += p.vz * dt;
+      }
+    }
+    if (anyBurst) {
+      this.burstPoints.geometry.attributes.position.needsUpdate = true;
+    }
+
+    // Smooth visual regrowth for harvested crystal/starter nodes
+    for (let i = 0; i < this.harvestNodes.length; i++) {
+      const n = this.harvestNodes[i];
+      if (!n.visualGroup) continue;
+      const ready = elapsed >= n.cooldownUntil;
+      n.visualGroup.visible = ready;
     }
 
     // Dynamic Oak LOD0 / LOD1 distance swap!

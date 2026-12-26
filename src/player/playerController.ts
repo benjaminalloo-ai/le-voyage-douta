@@ -101,6 +101,7 @@ export class PlayerController {
   public onBridge = false;
   public autoRun = false;
   public speedNorm = 0;
+  public speedMult = 1.0;
 
   // Touch / keyboard virtual inputs
   public moveInput = new THREE.Vector2(0, 0);
@@ -234,7 +235,7 @@ export class PlayerController {
     const inputLen = Math.hypot(ix, iy);
     const sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || inputLen > 0.72;
     this.isSprinting = sprint && inputLen > 0.15;
-    const moveSpeed = this.swimming ? 4.6 : sprint ? 10.5 : 5.4;
+    const moveSpeed = (this.swimming ? 4.6 : sprint ? 10.5 : 5.4) * this.speedMult;
 
     const forward = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
     const right = new THREE.Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));

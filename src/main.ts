@@ -8,6 +8,7 @@ import {
   type SeasonId,
   type WorldState,
 } from './core/types';
+import { RECIPE_MAP, RESOURCES, TRADE_MAP, type CraftRecipe } from './core/craftingData';
 import { clamp, lerp } from './core/noise';
 import { DistanceBlurPass } from './core/dofPostPass';
 import { TerrainSystem } from './world/terrainSystem';
@@ -15,11 +16,14 @@ import { SkySystem } from './environment/skySystem';
 import { WaterSystem } from './water/waterSystem';
 import { AtmosphereParticles } from './environment/particles';
 import { WildlifeSystem } from './environment/wildlife';
-import { WorldAssets } from './world/assetsAndProps';
+import { WorldAssets, type HarvestNode } from './world/assetsAndProps';
+import { BuildPlacementManager } from './world/buildPlacement';
 import { PlayerController } from './player/playerController';
 import { SoundEngine } from './gameplay/audio';
 import { ExplorationSystem } from './gameplay/exploration';
+import { CraftingSystem } from './gameplay/craftingSystem';
 import { GameHUD } from './ui/hud';
+import { CraftUI } from './ui/craftUi';
 
 const SEASON_ORDER: SeasonId[] = ['spring', 'summer', 'autumn', 'winter'];
 const PREFS_KEY = 'le-voyage-douta-mobile-prefs-v1';
@@ -121,7 +125,6 @@ async function bootstrap() {
   const camera = new THREE.PerspectiveCamera(58, initVp.w / initVp.h, 0.2, 1100);
   const dofPass = new DistanceBlurPass(renderer, initVp.w, initVp.h);
 
-  // Adaptive resolution scale (smoothly protects mobile phones/tablets from overheating & stutter)
   let dprScale = 1.0;
   let lastResizeW = initVp.w;
   let lastResizeH = initVp.h;
@@ -162,7 +165,6 @@ async function bootstrap() {
     savePrefs(state);
   };
 
-  // Screen Wake Lock keeps phone/tablet screen awake during calm walks
   let wakeLockSentinel: { release: () => Promise<void> } | null = null;
   const requestWakeLock = async () => {
     try {
@@ -173,7 +175,7 @@ async function bootstrap() {
         wakeLockSentinel = await nav.wakeLock.request('screen');
       }
     } catch {
-      // Ignore if battery saver / unsupported browser blocks wakeLock
+      // Ignore if unsupported
     }
   };
 
@@ -196,6 +198,11 @@ async function bootstrap() {
 
   const sound = new SoundEngine();
   const exploration = new ExplorationSystem();
+  const crafting = new CraftingSystem();
+
+  const placement = new BuildPlacementManager((key) => assets.getModelParts(key), assets.colliders);
+  scene.add(placement.group);
+
   const player = new PlayerController(
     camera,
     assets.colliders,
@@ -210,6 +217,37 @@ async function bootstrap() {
 
   let elapsed = 0;
   let paused = false;
+  let currentHarvestNode: HarvestNode | null = null;
+
+  const performHarvest = () => {
+    if (!currentHarvestNode || placement.activeRecipe) return;
+    const node = currentHarvestNode;
+    node.cooldownUntil = elapsed + (node.resource === 'crystal' ? 75 : 42);
+    const res = crafting.registerHarvest(node.resource, node.baseQty);
+    const def = RESOURCES[res.resource];
+    sound.playHarvest(node.resource === 'wood' ? 'wood' : node.resource === 'stone' ? 'stone' : node.resource === 'crystal' ? 'crystal' : 'plant');
+    assets.burst(new THREE.Vector3(node.x, node.y, node.z), def.color, node.resource === 'crystal' ? 24 : 14);
+    if (res.leveledUp) {
+      sound.playLevelUp();
+      hud.showToast(
+        'Métier monté !',
+        `${TRADE_MAP[res.trade].name} Niveau ${res.newLevel}`,
+        `+${res.qty} ${def.name} · Nouveaux bonus débloqués`,
+        3.4
+      );
+    } else {
+      hud.showToast(
+        TRADE_MAP[res.trade].name,
+        `+${res.qty} ${def.name}`,
+        `Stock : ${crafting.getResourceCount(res.resource)}`,
+        1.8
+      );
+    }
+    if (craftUi.isOpen()) craftUi.render();
+    currentHarvestNode = null;
+    assets.setHighlightedNode(null, elapsed);
+    hud.setHarvestTarget(null);
+  };
 
   const hud = new GameHUD(uiRoot, state, player, exploration, {
     onEnter: () => {
@@ -261,6 +299,10 @@ async function bootstrap() {
     },
     onTogglePhoto: () => {
       state.photoMode = !state.photoMode;
+      if (state.photoMode) {
+        craftUi.close();
+        placement.cancelPlacement();
+      }
     },
     onInteract: () => {
       const p = exploration.activePoi;
@@ -270,11 +312,94 @@ async function bootstrap() {
         hud.showDiscovery(p);
       }
     },
+    onHarvest: () => performHarvest(),
+    onToggleCraft: () => {
+      sound.unlock();
+      craftUi.toggle();
+    },
     onTeleport: (poi: PointOfInterest) => {
       player.teleport(poi.x, poi.z);
       if (exploration.discover(poi)) sound.playDiscoverChime();
       hud.showDiscovery(poi);
     },
+  });
+
+  const craftUi = new CraftUI(uiRoot, crafting, {
+    onSelectSpecialty: (t) => {
+      crafting.setActiveSpecialty(t);
+      sound.playDiscoverChime();
+      hud.showToast('Spécialité active', TRADE_MAP[t].name, TRADE_MAP[t].bonusDesc, 2.6);
+    },
+    onCraftImmediate: (recipe: CraftRecipe) => {
+      const check = crafting.canCraft(recipe);
+      if (!check.ok) return;
+      const lvl = crafting.spendAndAward(recipe);
+      sound.playBuild();
+      assets.burst(player.position, TRADE_MAP[recipe.trade].color, 16);
+      if (lvl.leveledUp) {
+        sound.playLevelUp();
+        hud.showToast('Métier monté !', `${TRADE_MAP[recipe.trade].name} Niveau ${lvl.newLevel}`, recipe.name, 3.2);
+      } else {
+        hud.showToast('Fabriqué', recipe.name, recipe.kind === 'elixir' ? 'Vitesse +45 % pendant 60 s !' : 'Ajouté à votre sac', 2.4);
+      }
+    },
+    onStartPlace: (recipe: CraftRecipe) => {
+      sound.unlock();
+      placement.startPlacement(recipe, player.yaw);
+    },
+    onRotatePlace: (deltaRad: number) => placement.rotateGhost(deltaRad),
+    onConfirmPlace: () => {
+      const recipe = placement.activeRecipe;
+      if (!recipe || !placement.canPlace) return;
+      if (!crafting.canCraft(recipe).ok) {
+        placement.cancelPlacement();
+        return;
+      }
+      const pos = placement.ghostPos.clone();
+      const rotY = placement.ghostRotY;
+      const rec = crafting.addPlacedBuilding(recipe.id, pos.x, pos.z, rotY);
+      placement.instantiate(rec, recipe);
+      const lvl = crafting.spendAndAward(recipe);
+      placement.cancelPlacement();
+      sound.playBuild();
+      assets.burst(pos, '#f4c668', 28);
+      if (lvl.leveledUp) {
+        sound.playLevelUp();
+        hud.showToast('Construction & Niveau !', `${TRADE_MAP[recipe.trade].name} Nv.${lvl.newLevel}`, `${recipe.name} ajoutée à votre village`, 3.6);
+      } else {
+        hud.showToast('Construit !', recipe.name, 'Sauvegardé automatiquement dans votre monde', 3.0);
+      }
+      craftUi.render();
+    },
+    onCancelPlace: () => placement.cancelPlacement(),
+    onTeleportBuilding: (b) => {
+      player.teleport(b.x + 5.5, b.z + 5.5);
+    },
+    onDemolishBuilding: (b) => {
+      placement.remove(b.uid);
+      crafting.removeBuilding(b.uid);
+      sound.playHarvest('wood');
+      hud.showToast('Retiré', 'Matériaux remboursés', '100 % des ressources rendues au sac', 2.2);
+    },
+  });
+
+  // Desktop quick shortcuts: E/F to harvest, B for Atelier, Escape to close/cancel
+  window.addEventListener('keydown', (e) => {
+    if ((e.code === 'KeyE' || e.code === 'KeyF') && !e.repeat) {
+      if (placement.activeRecipe) {
+        placement.rotateGhost(Math.PI / 4);
+      } else {
+        performHarvest();
+      }
+    }
+    if (e.code === 'KeyB' && !e.repeat) {
+      sound.unlock();
+      craftUi.toggle();
+    }
+    if (e.code === 'Escape') {
+      placement.cancelPlacement();
+      craftUi.close();
+    }
   });
 
   applyQuality(state.quality);
@@ -284,7 +409,6 @@ async function bootstrap() {
   window.addEventListener('orientationchange', () => setTimeout(onViewportResize, 120));
   window.visualViewport?.addEventListener('resize', onViewportResize);
 
-  // Save mobile battery & thermals when tab/app goes to background!
   let prev = performance.now();
   document.addEventListener('visibilitychange', () => {
     const hidden = document.visibilityState !== 'visible';
@@ -304,10 +428,13 @@ async function bootstrap() {
     e.preventDefault();
   });
 
-  // Load all 30 Blender GLBs & populate 1 km² forest, plains, lakes, cliffs & ruins!
+  // Load all 39 Blender GLBs & populate 1 km² forest, lakes, cliffs, crystals & ruins!
   await assets.loadAndPopulate(QUALITY_PRESETS[state.quality], (pct, label) => {
     hud.setProgress(pct, label);
   });
+
+  // Restore saved player-built objects & houses into the world!
+  placement.spawnSaved(crafting.buildings);
 
   // Link animated concentric water ripples under blooming lotus lilies!
   water.addLilyRipples(assets.lilyPositions);
@@ -315,6 +442,7 @@ async function bootstrap() {
   // Verification helper for automated visual inspection
   (window as unknown as Record<string, unknown>).__OUTA__ = {
     state,
+    crafting,
     teleport: (x: number, z: number, yaw = Math.PI, pitch = 0.22, dist = 10) => {
       player.camYaw = yaw;
       player.camPitch = pitch;
@@ -343,6 +471,36 @@ async function bootstrap() {
       document.getElementById('drawer')?.classList.toggle('open', open);
       hud.syncDrawerUi();
     },
+    openCraft: (tab?: 'recipes' | 'trades' | 'village') => {
+      if (tab === undefined && craftUi.isOpen()) craftUi.close();
+      else craftUi.open(tab);
+    },
+    harvest: () => performHarvest(),
+    placeTestBuilding: (recipeId: string, x: number, z: number, rotY = 0) => {
+      const r = craftUi && crafting;
+      if (!r) return false;
+      const rec = crafting.addPlacedBuilding(recipeId, x, z, rotY);
+      const def = (window as unknown as { __RECIPES__?: Record<string, CraftRecipe> }).__RECIPES__?.[recipeId];
+      if (def) placement.instantiate(rec, def);
+      return rec;
+    },
+    spawnDemoVillage: () => {
+      const items: [string, number, number, number][] = [
+        ['build_cabin', -11, 38, -2.85],
+        ['build_lantern', -4.8, 34, 0],
+        ['build_workbench', -11.5, 31, -2.5],
+        ['build_well', 3.5, 35.5, 0],
+        ['build_villa', 15.5, 42.5, 2.75],
+      ];
+      for (const [id, bx, bz, ry] of items) {
+        const def = RECIPE_MAP[id];
+        if (!def) continue;
+        const rec = crafting.addPlacedBuilding(id, bx, bz, ry);
+        placement.instantiate(rec, def);
+      }
+      craftUi.render();
+      return crafting.buildings.length;
+    },
     setSeason: (s: SeasonId) => {
       state.autoSeason = false;
       state.season = s;
@@ -369,6 +527,8 @@ async function bootstrap() {
       cameraPreset: player.cameraPreset,
       camDist: player.camDist,
       dpr: renderer.getPixelRatio(),
+      nodes: assets.harvestNodes.length,
+      buildings: crafting.buildings.length,
       calls: renderer.info.render.calls,
       tris: renderer.info.render.triangles,
     }),
@@ -393,7 +553,6 @@ async function bootstrap() {
 
     const preset = QUALITY_PRESETS[state.quality];
 
-    // Gentle adaptive resolution scaling every 2.5s when enabled on mobile/tablet
     perfTick += dt;
     if (state.autoResolution && perfTick >= 2.5 && elapsed > 4.0) {
       perfTick = 0;
@@ -430,6 +589,10 @@ async function bootstrap() {
     state.windStrength = lerp(state.windStrength, wantWind, Math.min(1, dt * 0.8));
     if (state.weather !== 'rain') state.rainbowStrength = Math.max(0, state.rainbowStrength - dt * 0.025);
 
+    // Update crafting timers & elixir sprint speed buff
+    crafting.update(dt);
+    player.speedMult = crafting.speedBoostTimer > 0 ? 1.45 : 1.0;
+
     // Update all world systems
     sky.update(dt, elapsed, player.position, state, scene, preset.fogDensityMult);
     player.update(dt, elapsed, sky.colors.dayFactor, state.snowAmount);
@@ -437,9 +600,19 @@ async function bootstrap() {
     const inWater = Math.min(1, player.waterDepth * 0.85);
     water.update(dt, elapsed, sky.colors, state, (scene.fog as THREE.FogExp2).density, player.position, inWater);
     assets.update(dt, elapsed, player.position, state, preset, sky.colors.dayFactor);
+    placement.update(elapsed, player.position, player.camYaw, sky.colors.dayFactor);
     particles.update(dt, elapsed, player.position, state, sky.colors.dayFactor);
     wildlife.update(elapsed, state, sky.colors.dayFactor);
     sound.update(dt, player.position, state, sky.colors.dayFactor);
+
+    // Detect closest harvestable node within reach
+    if (!placement.activeRecipe && !state.photoMode) {
+      currentHarvestNode = assets.findNearestHarvestNode(player.position.x, player.position.z, elapsed, 5.4);
+      assets.setHighlightedNode(currentHarvestNode, elapsed);
+    } else {
+      currentHarvestNode = null;
+      assets.setHighlightedNode(null, elapsed);
+    }
 
     // Check POI & Herbarium discoveries
     const { newlyDiscovered, newlySpecies } = exploration.update(
@@ -459,10 +632,17 @@ async function bootstrap() {
     hudTick += dt;
     if (hudTick >= 0.06) {
       hud.update(hudTick, fpsSmooth);
+      if (currentHarvestNode) {
+        const rd = RESOURCES[currentHarvestNode.resource];
+        hud.setHarvestTarget(rd.shortName, rd.color);
+      } else {
+        hud.setHarvestTarget(null);
+      }
+      craftUi.updatePlacementBar(placement.activeRecipe?.name ?? null, placement.canPlace);
+      craftUi.updateBuffPill(crafting.speedBoostTimer);
       hudTick = 0;
     }
 
-    // Render via subtle distance blur (Depth-of-Field) pass when enabled
     const useDof = state.dofEnabled && preset.dofEnabled && player.cameraPreset !== 'first_person';
     dofPass.render(scene, camera, Math.max(2.0, player.camDist), useDof, state.dofStrength);
   };

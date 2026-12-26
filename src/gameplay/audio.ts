@@ -199,4 +199,94 @@ export class SoundEngine {
       osc.stop(st + 0.9);
     });
   }
+
+  public playHarvest(kind: 'wood' | 'stone' | 'plant' | 'berry' | 'mushroom' | 'crystal'): void {
+    if (!this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    if (kind === 'crystal') {
+      [880, 1318.5].forEach((freq, i) => {
+        const osc = this.ctx!.createOscillator();
+        const g = this.ctx!.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        const st = t + i * 0.06;
+        g.gain.setValueAtTime(0.0001, st);
+        g.gain.linearRampToValueAtTime(0.08, st + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, st + 0.35);
+        osc.connect(g).connect(this.masterGain!);
+        osc.start(st);
+        osc.stop(st + 0.38);
+      });
+      return;
+    }
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    if (kind === 'wood') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(160, t);
+      osc.frequency.exponentialRampToValueAtTime(72, t + 0.11);
+    } else if (kind === 'stone') {
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(640 + Math.random() * 140, t);
+      osc.frequency.exponentialRampToValueAtTime(240, t + 0.07);
+    } else {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(460, t);
+      osc.frequency.exponentialRampToValueAtTime(680, t + 0.09);
+    }
+    g.gain.setValueAtTime(kind === 'stone' ? 0.045 : 0.09, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
+    osc.connect(g).connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.14);
+  }
+
+  public playBuild(): void {
+    if (!this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    // Two soft wooden hammer taps + warm chord
+    [0, 0.11].forEach((off) => {
+      const osc = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(210, t + off);
+      osc.frequency.exponentialRampToValueAtTime(90, t + off + 0.09);
+      g.gain.setValueAtTime(0.11, t + off);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + off + 0.12);
+      osc.connect(g).connect(this.masterGain!);
+      osc.start(t + off);
+      osc.stop(t + off + 0.13);
+    });
+    [392, 493.88, 587.33].forEach((f, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = f;
+      const st = t + 0.18 + idx * 0.04;
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.linearRampToValueAtTime(0.06, st + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.55);
+      osc.connect(g).connect(this.masterGain!);
+      osc.start(st);
+      osc.stop(st + 0.58);
+    });
+  }
+
+  public playLevelUp(): void {
+    if (!this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    [523.25, 659.25, 783.99, 987.77, 1046.5].forEach((f, i) => {
+      const osc = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      osc.type = 'triangle';
+      osc.frequency.value = f;
+      const st = t + i * 0.075;
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.linearRampToValueAtTime(0.075, st + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.65);
+      osc.connect(g).connect(this.masterGain!);
+      osc.start(st);
+      osc.stop(st + 0.7);
+    });
+  }
 }

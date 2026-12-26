@@ -1,4 +1,4 @@
-const CACHE_NAME = 'outa-v4';
+const CACHE_NAME = 'outa-v5';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

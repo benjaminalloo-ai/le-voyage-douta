@@ -29,6 +29,8 @@ export interface HudCallbacks {
   onToggleMute: () => void;
   onTogglePhoto: () => void;
   onInteract: () => void;
+  onHarvest: () => void;
+  onToggleCraft: () => void;
   onTeleport: (poi: PointOfInterest) => void;
 }
 
@@ -68,6 +70,7 @@ export class GameHUD {
   private bannerSub!: HTMLElement;
   private drawerEl!: HTMLElement;
   private interactBtn!: HTMLButtonElement;
+  private harvestBtn!: HTMLButtonElement;
   private autoRunBtn!: HTMLButtonElement;
   private photoBtn!: HTMLButtonElement;
   private muteBtn!: HTMLButtonElement;
@@ -96,6 +99,7 @@ export class GameHUD {
   private pinchDist: number | null = null;
   private mouseDrag = false;
   private lastInteractPoiId: string | null = null;
+  private lastHarvestKey: string | null = null;
   private compassMarks: { el: HTMLElement; yawOffset?: number; poi?: PointOfInterest }[] = [];
 
   constructor(
@@ -155,6 +159,9 @@ export class GameHUD {
           <div class="compass" id="compass"><div class="compass-center"></div></div>
 
           <div class="top-actions">
+            <button class="icon-btn" id="btn-craft" title="Atelier & Métiers (B)" aria-label="Atelier et Métiers">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+            </button>
             <button class="icon-btn" id="btn-photo" title="Mode Photo" aria-label="Mode Photo">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
             </button>
@@ -172,7 +179,8 @@ export class GameHUD {
         </div>
 
         <div class="action-pad">
-          <button class="pad-btn interact" id="btn-interact" style="display:none">✨ Observer</button>
+          <button class="pad-btn harvest" id="btn-harvest" style="display:none">Récolter</button>
+          <button class="pad-btn interact" id="btn-interact" style="display:none">Observer</button>
           <div class="action-row">
             <button class="pad-btn small" id="btn-recenter" title="Recentrer caméra (double-tap)" aria-label="Recentrer caméra">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></svg>
@@ -265,7 +273,7 @@ export class GameHUD {
         </div>
 
         <div class="rotate-hint">↻ Tournez votre téléphone en paysage pour un confort optimal</div>
-        <div class="hint-desktop">ZQSD : marcher · Souris : caméra · C : angle · Molette/+/- : zoom · Espace : saut</div>
+        <div class="hint-desktop">ZQSD : marcher · E : récolter · B : atelier · C : caméra · Molette : zoom · Espace : saut</div>
         <div class="fps-badge" id="fps-badge" style="display:none">-- FPS</div>
       </div>
     `;
@@ -283,6 +291,7 @@ export class GameHUD {
     this.bannerSub = this.root.querySelector('#banner-sub')!;
     this.drawerEl = this.root.querySelector('#drawer')!;
     this.interactBtn = this.root.querySelector('#btn-interact')!;
+    this.harvestBtn = this.root.querySelector('#btn-harvest')!;
     this.autoRunBtn = this.root.querySelector('#btn-autorun')!;
     this.photoBtn = this.root.querySelector('#btn-photo')!;
     this.muteBtn = this.root.querySelector('#btn-mute')!;
@@ -389,8 +398,13 @@ export class GameHUD {
       this.loadingEl.classList.add('hidden');
       this.cb.onEnter();
     };
+    this.root.querySelector('#btn-craft')!.addEventListener('click', () => {
+      this.haptic(8);
+      this.cb.onToggleCraft();
+    });
     this.root.querySelector('#btn-menu')!.addEventListener('click', () => {
       this.haptic(8);
+      document.getElementById('craft-drawer')?.classList.remove('open');
       this.drawerEl.classList.toggle('open');
       this.syncDrawerUi();
     });
@@ -423,6 +437,11 @@ export class GameHUD {
       this.haptic([12, 30, 16]);
       this.cb.onInteract();
     };
+    this.harvestBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.haptic(14);
+      this.cb.onHarvest();
+    });
 
     // Quick camera cycle & zoom buttons
     this.camPresetBtn.onclick = () => {
@@ -654,7 +673,7 @@ export class GameHUD {
 
     // Desktop mouse drag + wheel zoom
     const onDown = (e: MouseEvent) => {
-      if ((e.target as HTMLElement).closest('.drawer, .cam-bar, .top-actions, button, input')) return;
+      if ((e.target as HTMLElement).closest('.drawer, .craft-drawer, .placement-bar, .cam-bar, .top-actions, button, input')) return;
       this.mouseDrag = true;
       this.camLast = { x: e.clientX, y: e.clientY };
     };
@@ -677,7 +696,7 @@ export class GameHUD {
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
     window.addEventListener('wheel', (e) => {
-      if ((e.target as HTMLElement).closest('.drawer')) return;
+      if ((e.target as HTMLElement).closest('.drawer, .craft-drawer')) return;
       this.player.zoomBy(e.deltaY * 0.015);
     }, { passive: true });
   }
@@ -690,23 +709,35 @@ export class GameHUD {
     }
   }
 
+  public showToast(kicker: string, title: string, sub: string, duration = 2.8): void {
+    this.bannerKicker.textContent = kicker;
+    this.bannerTitle.textContent = title;
+    this.bannerSub.textContent = sub;
+    this.bannerEl.classList.add('show');
+    this.bannerTimer = duration;
+  }
+
+  public setHarvestTarget(label: string | null, colorHex = '#4cc29c'): void {
+    const key = label ? `${label}:${colorHex}` : null;
+    if (key === this.lastHarvestKey) return;
+    this.lastHarvestKey = key;
+    if (!label) {
+      this.harvestBtn.style.display = 'none';
+      return;
+    }
+    this.harvestBtn.style.display = 'flex';
+    this.harvestBtn.innerHTML = `<i class="h-dot" style="background:${colorHex}"></i><span>Récolter · ${label}</span>`;
+  }
+
   public showDiscovery(poi: PointOfInterest): void {
     this.haptic([16, 40, 22]);
-    this.bannerKicker.textContent = 'Lieu découvert';
-    this.bannerTitle.textContent = poi.name;
-    this.bannerSub.textContent = poi.subtitle;
-    this.bannerEl.classList.add('show');
-    this.bannerTimer = 4.2;
+    this.showToast('Lieu découvert', poi.name, poi.subtitle, 4.2);
     this.renderJournal();
   }
 
   public showSpeciesDiscovery(sp: SpeciesEntry): void {
     this.haptic([14, 30, 18]);
-    this.bannerKicker.textContent = 'Herbier complété';
-    this.bannerTitle.textContent = `${sp.icon} ${sp.name}`;
-    this.bannerSub.textContent = sp.subtitle;
-    this.bannerEl.classList.add('show');
-    this.bannerTimer = 4.0;
+    this.showToast('Herbier complété', `${sp.icon} ${sp.name}`, sp.subtitle, 4.0);
     this.renderJournal();
   }
 
