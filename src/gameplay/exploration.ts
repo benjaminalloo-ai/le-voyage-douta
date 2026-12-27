@@ -12,6 +12,11 @@ export const SPECIES_CATALOG: SpeciesEntry[] = [
   { id: 'lavender', name: 'Prairie de Lavandes', icon: '🪻', subtitle: 'Nappe violette où dansent les papillons' },
   { id: 'rainbow', name: 'Arc-en-ciel', icon: '🌈', subtitle: 'Arche de lumière après une averse' },
   { id: 'fireflies', name: 'Lucioles d’Été', icon: '✨', subtitle: 'Lueurs dorées à la tombée de la nuit' },
+  { id: 'sakura', name: 'Cerisier Sakura', icon: '🌸', subtitle: 'Nuage de pétales roses au bord du lac' },
+  { id: 'bamboo', name: 'Bambou d’Émeraude', icon: '🎋', subtitle: 'Chaumes flexibles aux nœuds lustrés' },
+  { id: 'anthurium', name: 'Anthurium & Calathea', icon: '🪴', subtitle: 'Feuillage tropical cireux des sous-bois' },
+  { id: 'gazania', name: 'Gazania Solaire', icon: '🌼', subtitle: 'Corolles dorées et orangées des prairies' },
+  { id: 'cedar', name: 'Cèdre des Cimes', icon: '🌲', subtitle: 'Ramures étagées dominant les falaises' },
 ];
 
 export class ExplorationSystem {
@@ -75,6 +80,11 @@ export class ExplorationSystem {
     tryLog('water_lily', Math.hypot(x - 52, z - 82) < 42);
     tryLog('chanterelle', Math.hypot(x + 42, z + 48) < 22);
     tryLog('lavender', Math.hypot(x + 102, z - 128) < 28);
+    tryLog('sakura', Math.hypot(x + 24, z - 96) < 34);
+    tryLog('bamboo', Math.hypot(x - 58, z + 14) < 28);
+    tryLog('anthurium', Math.hypot(x - 118, z - 22) < 28);
+    tryLog('gazania', Math.hypot(x + 146, z - 56) < 28);
+    tryLog('cedar', Math.hypot(x + 158, z + 162) < 32 || Math.hypot(x - 64, z + 126) < 30);
     if (state) {
       tryLog('rainbow', state.rainbowStrength > 0.25);
       tryLog('fireflies', dayFactor < 0.22 && state.snowAmount < 0.2);

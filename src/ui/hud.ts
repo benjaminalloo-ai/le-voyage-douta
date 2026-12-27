@@ -20,6 +20,8 @@ export type ContextActionKind = 'harvest' | 'attack' | 'crate' | 'fish' | 'bite'
 
 export interface HudCallbacks {
   onEnter: (enemyTribeCount: number) => void;
+  onNewGame: (enemyTribeCount: number) => void;
+  onReturnToMenu: () => void;
   onQualityChange: (q: QualityId) => void;
   onSeasonSelect: (s: SeasonId) => void;
   onWeatherSelect: (w: WeatherId) => void;
@@ -68,9 +70,16 @@ const SVG_SPEAKER_OFF =
 export class GameHUD {
   private root: HTMLElement;
   private loadingEl!: HTMLElement;
+  private loadingPanelEl!: HTMLElement;
+  private startMenuEl!: HTMLElement;
+  private controlsModalEl!: HTMLElement;
   private progressBar!: HTMLElement;
   private progressLabel!: HTMLElement;
   private enterBtn!: HTMLButtonElement;
+  private newGameBtn!: HTMLButtonElement;
+  private continueSubEl!: HTMLElement;
+  private menuMuteBtn!: HTMLButtonElement;
+  private hasSave = false;
   private hudWrap!: HTMLElement;
   private statusText!: HTMLElement;
   private hpFillEl!: HTMLElement;
@@ -106,6 +115,7 @@ export class GameHUD {
   private endOverlayEl!: HTMLElement;
   private journalTab: 'pois' | 'species' = 'pois';
   private selectedEnemyCount = 1;
+  private selectedTimePreset: 'dawn' | 'morning' | 'golden' | 'night' = 'morning';
 
   private bannerTimer = 0;
   private joyTouchId: number | null = null;
@@ -157,28 +167,113 @@ export class GameHUD {
   private buildDom(): void {
     this.root.innerHTML = `
       <div class="loading-screen" id="loading-screen">
-        <div class="brand-card">
-          <img class="brand-icon" src="./icons/icon-192.png" alt="Le Voyage d'Outa" />
+        <!-- Phase 1: Loading bar (fades out once 100% loaded) -->
+        <div class="brand-card loading-panel" id="loading-panel">
+          <img class="brand-icon" src="./icons/outa_portrait.png" alt="Le Voyage d'Outa" />
           <h1 class="brand-title">Le Voyage d'Outa</h1>
-          <p class="brand-sub">Explorez la vallée, récoltez, chassez, pêchez, bâtissez votre village autonome et défendez votre tribu !</p>
+          <p class="brand-sub">Vallée 1 km² · 22 lieux · Ressources CC0 Poly Haven</p>
+          <div class="progress-wrap"><div class="progress-bar" id="progress-bar"></div></div>
+          <div class="progress-label" id="progress-label">Préparation du monde…</div>
+        </div>
 
-          <div class="ai-setup" id="ai-setup">
-            <div class="ai-setup-title">Adversaires IA (objectif : vaincre les tribus rivales)</div>
-            <div class="ai-chips">
-              <button type="button" class="ai-chip" data-ai-count="0">0 · Libre</button>
-              <button type="button" class="ai-chip active" data-ai-count="1">1 tribu</button>
-              <button type="button" class="ai-chip" data-ai-count="2">2 tribus</button>
-              <button type="button" class="ai-chip" data-ai-count="3">3 tribus</button>
+        <!-- Phase 2: Atmospheric live-3D Start Menu -->
+        <div class="start-menu" id="start-menu">
+          <div class="start-hero">
+            <img class="start-emblem" src="./icons/outa_portrait.png" alt="Outa" />
+            <div class="start-titles">
+              <div class="start-kicker">Aventure · Nature · Artisanat · Tribus</div>
+              <h1 class="start-title">Le Voyage d’Outa</h1>
+              <div class="start-meta">1 km² · 22 lieux · 77 modèles 3D · Poly Haven CC0</div>
             </div>
           </div>
 
-          <div class="progress-wrap"><div class="progress-bar" id="progress-bar"></div></div>
-          <div class="progress-label" id="progress-label">Préparation du monde…</div>
-          <button class="enter-btn" id="enter-btn" style="display:none">Entrer dans la forêt</button>
+          <div class="start-panel">
+            <div class="start-cta-row">
+              <button type="button" class="start-btn primary" id="enter-btn">
+                <span>▶ Continuer</span>
+                <small id="continue-sub"></small>
+              </button>
+              <button type="button" class="start-btn secondary" id="new-game-btn">
+                <span>✦ Nouvelle partie</span>
+              </button>
+            </div>
+
+            <div class="start-grid">
+              <div class="start-group">
+                <div class="start-label">Adversaires IA</div>
+                <div class="start-chips">
+                  <button type="button" class="ai-chip" data-ai-count="0">Libre</button>
+                  <button type="button" class="ai-chip active" data-ai-count="1">1 tribu</button>
+                  <button type="button" class="ai-chip" data-ai-count="2">2</button>
+                  <button type="button" class="ai-chip" data-ai-count="3">3</button>
+                </div>
+              </div>
+              <div class="start-group">
+                <div class="start-label">Saison de départ</div>
+                <div class="start-chips">
+                  <button type="button" class="ai-chip active" data-start-season="spring">🌸</button>
+                  <button type="button" class="ai-chip" data-start-season="summer">☀️</button>
+                  <button type="button" class="ai-chip" data-start-season="autumn">🍂</button>
+                  <button type="button" class="ai-chip" data-start-season="winter">❄️</button>
+                </div>
+              </div>
+              <div class="start-group">
+                <div class="start-label">Ciel & Moment</div>
+                <div class="start-chips">
+                  <button type="button" class="ai-chip" data-start-time="dawn">Aube</button>
+                  <button type="button" class="ai-chip active" data-start-time="morning">Matin</button>
+                  <button type="button" class="ai-chip" data-start-time="golden">Or</button>
+                  <button type="button" class="ai-chip" data-start-time="night">Nuit</button>
+                </div>
+              </div>
+              <div class="start-group">
+                <div class="start-label">Qualité graphique</div>
+                <div class="start-chips">
+                  <button type="button" class="ai-chip" data-start-quality="eco">Éco</button>
+                  <button type="button" class="ai-chip" data-start-quality="balanced">Moyenne</button>
+                  <button type="button" class="ai-chip" data-start-quality="ultra">Élevée</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="start-footer">
+              <button type="button" class="start-util-btn" id="menu-btn-mute">🔊 Son actif</button>
+              <button type="button" class="start-util-btn" id="menu-btn-controls">? Commandes</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="controls-modal" id="controls-modal">
+          <div class="controls-card">
+            <h3>Commandes — PC & Mobile</h3>
+            <div class="controls-cols">
+              <div>
+                <strong>Clavier & Souris</strong>
+                <ul>
+                  <li><b>ZQSD / Flèches</b> : marcher (Shift : courir)</li>
+                  <li><b>E / F</b> : récolter, attaquer, pêcher, ouvrir caisse</li>
+                  <li><b>B</b> : inventaire, outils, métiers & constructions</li>
+                  <li><b>M</b> : agrandir la carte tactique</li>
+                  <li><b>T / H / C</b> : outil / manger / caméra</li>
+                  <li><b>Molette</b> : zoom caméra libre</li>
+                </ul>
+              </div>
+              <div>
+                <strong>Téléphone & Tablette</strong>
+                <ul>
+                  <li><b>Pouce gauche</b> : joystick adaptatif (course &gt; 72 %)</li>
+                  <li><b>Pouce droit</b> : orienter la caméra · double-tap recentre</li>
+                  <li><b>Pincement 2 doigts</b> : zoom fluide</li>
+                  <li><b>Bouton contextuel</b> : récolte / attaque / pêche</li>
+                </ul>
+              </div>
+            </div>
+            <button type="button" class="start-btn primary" id="controls-close" style="margin-top:12px;width:100%">Compris</button>
+          </div>
         </div>
       </div>
 
-      <div id="hud-wrap" data-handed="${this.state.leftHanded ? 'left' : 'right'}">
+      <div id="hud-wrap" class="menu-open" data-handed="${this.state.leftHanded ? 'left' : 'right'}">
         <div class="touch-left" id="touch-left"></div>
         <div class="touch-right" id="touch-right"></div>
         <div class="joy-hint" id="joy-hint" aria-hidden="true"><span></span></div>
@@ -360,6 +455,10 @@ export class GameHUD {
             </div>
             <div class="poi-list" id="poi-list"></div>
           </div>
+
+          <div class="drawer-section">
+            <button type="button" class="chip" id="btn-return-menu" style="width:100%;min-height:42px;font-weight:700">⌂ Menu démarrage</button>
+          </div>
         </div>
 
         <div class="end-overlay" id="end-overlay"></div>
@@ -370,9 +469,15 @@ export class GameHUD {
     `;
 
     this.loadingEl = this.root.querySelector('#loading-screen')!;
+    this.loadingPanelEl = this.root.querySelector('#loading-panel')!;
+    this.startMenuEl = this.root.querySelector('#start-menu')!;
+    this.controlsModalEl = this.root.querySelector('#controls-modal')!;
     this.progressBar = this.root.querySelector('#progress-bar')!;
     this.progressLabel = this.root.querySelector('#progress-label')!;
     this.enterBtn = this.root.querySelector('#enter-btn')!;
+    this.newGameBtn = this.root.querySelector('#new-game-btn')!;
+    this.continueSubEl = this.root.querySelector('#continue-sub')!;
+    this.menuMuteBtn = this.root.querySelector('#menu-btn-mute')!;
     this.hudWrap = this.root.querySelector('#hud-wrap')!;
     this.statusText = this.root.querySelector('#status-text')!;
     this.hpFillEl = this.root.querySelector('#hp-bar-fill')!;
@@ -407,13 +512,67 @@ export class GameHUD {
     this.hotbarFoodBtn = this.root.querySelector('#hotbar-food')!;
     this.endOverlayEl = this.root.querySelector('#end-overlay')!;
 
-    // AI opponent chips on welcome screen
+    // Start Menu chips: AI opponents, live season, live sky time, quality
     this.root.querySelectorAll('[data-ai-count]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.haptic(8);
         this.setSelectedEnemyCount(Number((btn as HTMLElement).dataset.aiCount));
       });
     });
+    this.root.querySelectorAll('[data-start-season]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.haptic(8);
+        const s = (btn as HTMLElement).dataset.startSeason as SeasonId;
+        this.cb.onSeasonSelect(s);
+        this.syncStartMenuChips();
+        this.syncDrawerUi();
+      });
+    });
+    const TIME_MAP: Record<string, number> = { dawn: 6.3, morning: 9.6, golden: 17.6, night: 22.8 };
+    this.root.querySelectorAll('[data-start-time]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.haptic(8);
+        const t = (btn as HTMLElement).dataset.startTime as 'dawn' | 'morning' | 'golden' | 'night';
+        this.selectedTimePreset = t;
+        this.cb.onTimeChange(TIME_MAP[t] ?? 9.6);
+        this.syncStartMenuChips();
+        this.syncDrawerUi();
+      });
+    });
+    this.root.querySelectorAll('[data-start-quality]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.haptic(8);
+        const q = (btn as HTMLElement).dataset.startQuality as QualityId;
+        this.cb.onQualityChange(q);
+        this.syncStartMenuChips();
+        this.syncDrawerUi();
+      });
+    });
+    this.menuMuteBtn.addEventListener('click', () => {
+      this.haptic(8);
+      this.cb.onToggleMute();
+      this.syncStartMenuChips();
+      this.muteBtn.innerHTML = this.state.muted ? SVG_SPEAKER_OFF : SVG_SPEAKER_ON;
+    });
+    this.root.querySelector('#menu-btn-controls')!.addEventListener('click', () => {
+      this.haptic(8);
+      this.controlsModalEl.classList.add('open');
+    });
+    this.root.querySelector('#controls-close')!.addEventListener('click', () => {
+      this.haptic(8);
+      this.controlsModalEl.classList.remove('open');
+    });
+    this.newGameBtn.addEventListener('click', () => {
+      this.haptic(14);
+      this.hideStartMenu();
+      this.cb.onNewGame(this.selectedEnemyCount);
+    });
+    this.root.querySelector('#btn-return-menu')!.addEventListener('click', () => {
+      this.haptic(10);
+      this.drawerEl.classList.remove('open');
+      this.cb.onReturnToMenu();
+    });
+    this.syncStartMenuChips();
 
     // Compass ticks
     const cardinals: [string, number][] = [
@@ -501,7 +660,7 @@ export class GameHUD {
     // Buttons
     this.enterBtn.onclick = () => {
       this.haptic(12);
-      this.loadingEl.classList.add('hidden');
+      this.hideStartMenu();
       this.cb.onEnter(this.selectedEnemyCount);
     };
     this.root.querySelector('#btn-craft')!.addEventListener('click', () => {
@@ -823,11 +982,62 @@ export class GameHUD {
     }, { passive: true });
   }
 
+  public syncStartMenuChips(): void {
+    this.root.querySelectorAll('[data-start-season]').forEach((el) => {
+      el.classList.toggle('active', (el as HTMLElement).dataset.startSeason === this.state.season);
+    });
+    this.root.querySelectorAll('[data-start-time]').forEach((el) => {
+      el.classList.toggle('active', (el as HTMLElement).dataset.startTime === this.selectedTimePreset);
+    });
+    this.root.querySelectorAll('[data-start-quality]').forEach((el) => {
+      el.classList.toggle('active', (el as HTMLElement).dataset.startQuality === this.state.quality);
+    });
+    this.menuMuteBtn.textContent = this.state.muted ? '🔇 Son coupé' : '🔊 Son actif';
+    this.menuMuteBtn.classList.toggle('muted', this.state.muted);
+  }
+
+  public setSaveSummary(summary: { level: number; buildings: number; discovered: number } | null): void {
+    this.hasSave = Boolean(summary);
+    if (summary) {
+      this.enterBtn.querySelector('span')!.textContent = '▶ Continuer';
+      this.continueSubEl.textContent = `Nv.${summary.level} · ${summary.buildings} bât. · ${summary.discovered} lieux`;
+      this.newGameBtn.style.display = 'flex';
+    } else {
+      this.enterBtn.querySelector('span')!.textContent = '▶ Jouer';
+      this.continueSubEl.textContent = 'Explorer la vallée d’Outa';
+      this.newGameBtn.style.display = 'none';
+    }
+  }
+
+  public isMenuOpen(): boolean {
+    return !this.loadingEl.classList.contains('hidden');
+  }
+
+  public openStartMenu(summary?: { level: number; buildings: number; discovered: number } | null): void {
+    if (summary !== undefined) this.setSaveSummary(summary);
+    this.loadingEl.classList.remove('hidden');
+    this.loadingEl.classList.add('ready');
+    this.loadingPanelEl.style.display = 'none';
+    this.startMenuEl.classList.add('open');
+    this.hudWrap.classList.add('menu-open');
+    this.syncStartMenuChips();
+  }
+
+  public hideStartMenu(): void {
+    this.controlsModalEl.classList.remove('open');
+    this.loadingEl.classList.add('hidden');
+    this.hudWrap.classList.remove('menu-open');
+  }
+
   public setProgress(pct: number, label: string): void {
     this.progressBar.style.width = `${pct}%`;
     this.progressLabel.textContent = label;
     if (pct >= 100) {
-      this.enterBtn.style.display = 'inline-block';
+      this.loadingEl.classList.add('ready');
+      this.loadingPanelEl.style.display = 'none';
+      this.startMenuEl.classList.add('open');
+      this.hudWrap.classList.add('menu-open');
+      this.syncStartMenuChips();
     }
   }
 

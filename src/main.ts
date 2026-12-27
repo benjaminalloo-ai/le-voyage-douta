@@ -232,6 +232,7 @@ async function bootstrap() {
 
   let elapsed = 0;
   let paused = false;
+  let isMenuActive = true;
   let currentHarvestNode: HarvestNode | null = null;
   let currentTarget: TargetableInfo | null = null;
   let currentCrate: PlacedBuildingRecord | null = null;
@@ -239,6 +240,16 @@ async function bootstrap() {
   let gameEnded = false;
   let healAccum = 0;
   let heroLoaded = false;
+
+  const getSaveSummary = () => {
+    const hasProgress = crafting.buildings.length > 0 || crafting.playerLevel > 1 || exploration.discovered.size > 1;
+    if (!hasProgress) return null;
+    return {
+      level: crafting.playerLevel,
+      buildings: crafting.buildings.length,
+      discovered: exploration.discovered.size,
+    };
+  };
 
   const syncHeldTool = () => {
     const eq = crafting.getEquippedTool();
@@ -484,6 +495,7 @@ async function bootstrap() {
 
   const hud = new GameHUD(uiRoot, state, player, exploration, {
     onEnter: (enemyCount) => {
+      isMenuActive = false;
       sound.unlock();
       requestWakeLock();
       gameEnded = false;
@@ -497,6 +509,25 @@ async function bootstrap() {
         const orient = screen.orientation as unknown as { lock?: (mode: string) => Promise<void> };
         orient?.lock?.('landscape').catch(() => {});
       }
+    },
+    onNewGame: (enemyCount) => {
+      isMenuActive = false;
+      sound.unlock();
+      requestWakeLock();
+      restartNewGame(enemyCount);
+      if (isMobile && document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => {});
+        const orient = screen.orientation as unknown as { lock?: (mode: string) => Promise<void> };
+        orient?.lock?.('landscape').catch(() => {});
+      }
+    },
+    onReturnToMenu: () => {
+      craftUi.close();
+      craftUi.closeCrate();
+      placement.cancelPlacement();
+      fishing.cancel();
+      isMenuActive = true;
+      hud.openStartMenu(getSaveSummary());
     },
     onQualityChange: (q) => applyQuality(q),
     onSeasonSelect: (s) => {
@@ -682,6 +713,12 @@ async function bootstrap() {
 
   // Keyboard shortcuts
   window.addEventListener('keydown', (e) => {
+    if (isMenuActive) {
+      if (e.code === 'Escape') {
+        document.getElementById('controls-modal')?.classList.remove('open');
+      }
+      return;
+    }
     if ((e.code === 'KeyE' || e.code === 'KeyF') && !e.repeat) {
       if (placement.activeRecipe) {
         placement.rotateGhost(Math.PI / 4);
@@ -788,6 +825,7 @@ async function bootstrap() {
   syncHeldTool();
   spawnWorldEntities(hud.getSelectedEnemyCount());
   water.addLilyRipples(assets.lilyPositions);
+  hud.setSaveSummary(getSaveSummary());
   hud.setProgress(100, 'La forêt d’Outa est prête !');
 
   // Automated QA & inspection helpers
@@ -880,11 +918,17 @@ async function bootstrap() {
     },
     enter: (enemyCount?: number) => {
       const n = enemyCount ?? hud.getSelectedEnemyCount();
+      isMenuActive = false;
       hud.setSelectedEnemyCount(n);
       spawnWorldEntities(n);
       syncHeldTool();
-      document.getElementById('loading-screen')?.classList.add('hidden');
+      hud.hideStartMenu();
     },
+    openMenu: () => {
+      isMenuActive = true;
+      hud.openStartMenu(getSaveSummary());
+    },
+    isMenuOpen: () => isMenuActive,
     setRainbow: (v: number) => {
       state.rainbowStrength = v;
     },
@@ -1005,6 +1049,16 @@ async function bootstrap() {
 
     sky.update(dt, elapsed, player.position, state, scene, preset.fogDensityMult);
     player.update(dt, elapsed, sky.colors.dayFactor, state.snowAmount);
+    if (isMenuActive) {
+      // Serene cinematic orbit framing Outa, pink sakura, bamboo, Poly Haven ferns, bridge & temple ruin!
+      const orbitA = Math.sin(elapsed * 0.16) * 0.48;
+      const dist = 9.4 + Math.cos(elapsed * 0.11) * 1.1;
+      const cx = player.position.x + Math.sin(orbitA) * dist;
+      const cz = player.position.z + Math.cos(orbitA) * dist;
+      const cy = player.position.y + 2.85 + Math.sin(elapsed * 0.22) * 0.35;
+      camera.position.set(cx, cy, cz);
+      camera.lookAt(player.position.x * 0.35, player.position.y + 0.65, player.position.z - 8.5);
+    }
     terrain.update(player.position, preset.viewDistance, state);
     const inWater = Math.min(1, player.waterDepth * 0.85);
     water.update(dt, elapsed, sky.colors, state, (scene.fog as THREE.FogExp2).density, player.position, inWater);
@@ -1020,8 +1074,8 @@ async function bootstrap() {
       hud.showToast('Ça mord !', 'Ferrer maintenant !', 'Appuyez sur E ou le bouton Ferrer', 2.4);
     });
 
-    // Update wildlife hunting, autonomous AoE villagers & rival AI tribes
-    tribes.update(dt, elapsed, camera, player.position, assets.harvestNodes, {
+    // Update wildlife hunting, autonomous AoE villagers & rival AI tribes (paused while browsing Start Menu!)
+    if (!isMenuActive) tribes.update(dt, elapsed, camera, player.position, assets.harvestNodes, {
       onVillagerDeposit: (res, qty, _role, vx, vz) => {
         crafting.addResource(res, qty);
         assets.burst(new THREE.Vector3(vx, player.position.y + 0.5, vz), RESOURCES[res].color, 5);
@@ -1050,7 +1104,7 @@ async function bootstrap() {
     });
 
     // Detect contextual action priority (bite/fish > attack > crate > cast rod > harvest)
-    if (!placement.activeRecipe && !state.photoMode && !gameEnded) {
+    if (!isMenuActive && !placement.activeRecipe && !state.photoMode && !gameEnded) {
       currentTarget = tribes.findNearestTarget(player.position.x, player.position.z, 5.2);
       currentCrate = findNearestCrate(player.position.x, player.position.z, 4.4);
       const eq = crafting.getEquippedTool();
@@ -1066,12 +1120,14 @@ async function bootstrap() {
       assets.setHighlightedNode(null, elapsed);
     }
 
-    const { newlyDiscovered, newlySpecies } = exploration.update(
-      player.position.x,
-      player.position.z,
-      state,
-      sky.colors.dayFactor
-    );
+    const { newlyDiscovered, newlySpecies } = isMenuActive
+      ? { newlyDiscovered: null, newlySpecies: null }
+      : exploration.update(
+          player.position.x,
+          player.position.z,
+          state,
+          sky.colors.dayFactor
+        );
     if (newlyDiscovered) {
       sound.playDiscoverChime();
       hud.showDiscovery(newlyDiscovered);
