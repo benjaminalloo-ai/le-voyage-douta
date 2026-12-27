@@ -172,6 +172,7 @@ async function bootstrap() {
     state.dofEnabled = preset.dofEnabled;
     state.aoEnabled = preset.aoEnabled;
     state.godRaysEnabled = preset.godRaysEnabled;
+    player.rig.setQuality(q);
     syncRendererSize(true);
     savePrefs(state);
   };
@@ -798,7 +799,7 @@ async function bootstrap() {
     hud.setProgress(68 + Math.round((i / v5Keys.length) * 30), `Chargement : ${k.replace(/_/g, ' ')}…`);
     const gltf = await v5Loader.loadAsync(`./models/${k}.glb`);
     if (k === 'hero_outa') {
-      player.rig.attachHeroModel(gltf.scene);
+      player.rig.attachHeroModel(gltf.scene, state.quality);
       heroLoaded = true;
     } else {
       tribes.registerModel(k, gltf.scene);
@@ -1059,6 +1060,20 @@ async function bootstrap() {
       camera.position.set(cx, cy, cz);
       camera.lookAt(player.position.x * 0.35, player.position.y + 0.65, player.position.z - 8.5);
     }
+    const activeFog = scene.fog as THREE.FogExp2 | null;
+    player.rig.updateShading(camera, {
+      elapsed,
+      windStrength: state.windStrength,
+      windAngle: state.windAngle,
+      velocity: player.velocity,
+      sunDir: sky.colors.sunDir,
+      sunColor: sky.colors.sunColor,
+      dayFactor: sky.colors.dayFactor,
+      snowAmount: state.snowAmount,
+      fogColor: activeFog ? activeFog.color : sky.colors.fogColor,
+      fogDensity: activeFog ? activeFog.density : 0.002,
+      directOutput: false,
+    });
     terrain.update(player.position, preset.viewDistance, state);
     const inWater = Math.min(1, player.waterDepth * 0.85);
     water.update(dt, elapsed, sky.colors, state, (scene.fog as THREE.FogExp2).density, player.position, inWater);

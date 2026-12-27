@@ -1,14 +1,75 @@
 import * as THREE from 'three';
 import { getWalkableHeight, WORLD_HALF } from '../world/terrainMath';
 import { clamp, lerp } from '../core/noise';
-import { CAMERA_PRESETS, type CameraPresetId, type ColliderCircle } from '../core/types';
+import { CAMERA_PRESETS, type CameraPresetId, type ColliderCircle, type QualityId } from '../core/types';
+import { OutaShellFur, type ShellFurUpdateParams } from './outaShellFur';
 
 const PRESET_ORDER: CameraPresetId[] = ['close', 'balanced', 'far', 'cinematic', 'first_person'];
 
+interface SssUniformBundle {
+  uSssColor: { value: THREE.Color };
+  uSssStrength: { value: number };
+  uSssSunDir: { value: THREE.Vector3 };
+  uSssDay: { value: number };
+}
+
 /**
- * Articulated PlayerRig hosting the faithful Blender-modeled hero_outa.glb
- * (layered shaggy chestnut fur, rosy nose, big eyes, joyful grin, leather sandals)
- * plus a live right-hand socket swapping equipped 3D tools (spear, stick, axe, pickaxe, rod).
+ * Injects gentle view-dependent Subsurface Scattering (SSS) wrap glow on skin materials
+ * without altering Three.js shadow or lighting math — zero WebGL compile failures!
+ */
+function applyFakeSss(
+  mat: THREE.MeshStandardMaterial,
+  colorHex: number,
+  strength: number,
+  bundles: SssUniformBundle[]
+): void {
+  const bundle: SssUniformBundle = {
+    uSssColor: { value: new THREE.Color(colorHex) },
+    uSssStrength: { value: strength },
+    uSssSunDir: { value: new THREE.Vector3(0.4, 0.7, 0.5).normalize() },
+    uSssDay: { value: 1.0 },
+  };
+  bundles.push(bundle);
+  mat.customProgramCacheKey = () => `outa-sss-v1-${colorHex.toString(16)}`;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uSssColor = bundle.uSssColor;
+    shader.uniforms.uSssStrength = bundle.uSssStrength;
+    shader.uniforms.uSssSunDir = bundle.uSssSunDir;
+    shader.uniforms.uSssDay = bundle.uSssDay;
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `
+        #include <common>
+        uniform vec3 uSssColor;
+        uniform float uSssStrength;
+        uniform vec3 uSssSunDir;
+        uniform float uSssDay;
+        `
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        /* glsl */ `
+        {
+          vec3 sssV = normalize(vViewPosition);
+          vec3 sssN = normalize(normal);
+          float sssFres = pow(1.0 - max(0.0, dot(sssN, sssV)), 2.25);
+          float sssBack = 0.42 + 0.58 * max(0.0, dot(-sssV, normalize(uSssSunDir)));
+          outgoingLight += uSssColor * uSssStrength * sssFres * sssBack * mix(0.28, 1.0, uSssDay);
+          outgoingLight += uSssColor * (uSssStrength * 0.16) * (1.0 - max(0.0, dot(sssN, normalize(uSssSunDir)))) * uSssDay;
+        }
+        #include <opaque_fragment>
+        `
+      );
+  };
+  mat.needsUpdate = true;
+}
+
+/**
+ * Articulated PlayerRig hosting the Pixar-grade hero_outa.glb (V8):
+ * volumetric Shell Fur on Outa_FurBody, Cycles-baked chestnut Hair Cards,
+ * double-sphere clearcoat eyes with natural blinking, fake SSS skin glow,
+ * plus a live hand socket swapping equipped 3D tools.
  */
 export class PlayerRig {
   public readonly root = new THREE.Group();
@@ -20,6 +81,13 @@ export class PlayerRig {
   private legL: THREE.Object3D | null = null;
   private legR: THREE.Object3D | null = null;
   private torso: THREE.Object3D | null = null;
+  private shellFur: OutaShellFur | null = null;
+  private sssBundles: SssUniformBundle[] = [];
+  private eyeBlinkTargets: { obj: THREE.Object3D; baseScaleY: number }[] = [];
+  private blinkTimer = 3.2;
+  private blinkPhase = 0; // >0 while actively blinking (0..0.14s)
+  private tmpSunView = new THREE.Vector3();
+  private tmpNormalMat = new THREE.Matrix3();
   private toolSocket = new THREE.Group();
   private toolProtos = new Map<string, THREE.Object3D>();
   private currentToolKey: string | null = null;
@@ -54,19 +122,168 @@ export class PlayerRig {
     this.body.add(this.lanternLight);
   }
 
-  public attachHeroModel(scene: THREE.Object3D): void {
+  public attachHeroModel(scene: THREE.Object3D, quality: QualityId = 'ultra'): void {
     this.heroModel = scene;
+    this.sssBundles = [];
+    this.eyeBlinkTargets = [];
+
     this.heroModel.traverse((c) => {
-      if ((c as THREE.Mesh).isMesh) {
-        c.castShadow = true;
-        c.receiveShadow = true;
-      }
       if (c.name === 'Outa_Arm_L') this.armL = c;
       if (c.name === 'Outa_Arm_R') this.armR = c;
       if (c.name === 'Outa_Leg_L') this.legL = c;
       if (c.name === 'Outa_Leg_R') this.legR = c;
       if (c.name === 'Outa_Torso') this.torso = c;
+
+      const mesh = c as THREE.Mesh;
+      if (!mesh.isMesh) return;
+
+      const nm = mesh.name;
+      const isCornea = nm.startsWith('Outa_Cornea_');
+      const isTear = nm.startsWith('Outa_Tearline_');
+      const isIris = nm.startsWith('Outa_Iris_');
+      const isSclera = nm.startsWith('Outa_Sclera_');
+      const isHairCard = nm === 'Outa_HairCards' || nm === 'Outa_Eyebrows';
+      const isFurBody = nm === 'Outa_FurBody';
+      const isNose = nm === 'Outa_Nose';
+      const isFace = nm === 'Outa_FaceSkin';
+      const isSkin =
+        isFace ||
+        nm.startsWith('Outa_Ear_') ||
+        nm.startsWith('Outa_Arm_') ||
+        nm.endsWith('_Skin') ||
+        nm === 'Outa_Lips' ||
+        nm === 'Outa_Tongue';
+
+      mesh.castShadow = !isCornea && !isTear && !isIris;
+      mesh.receiveShadow = !isCornea && !isTear;
+
+      if (isSclera || isIris || isCornea || nm.startsWith('Outa_LashLine_') || isTear) {
+        this.eyeBlinkTargets.push({ obj: mesh, baseScaleY: mesh.scale.y || 1 });
+      }
+
+      if (isCornea) {
+        mesh.material = new THREE.MeshPhysicalMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.04,
+          roughness: 0.015,
+          metalness: 0.0,
+          ior: 1.45,
+          reflectivity: 1.0,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.01,
+          envMapIntensity: 3.4,
+          depthWrite: false,
+        });
+        mesh.renderOrder = 35;
+        return;
+      }
+
+      if (isTear) {
+        mesh.material = new THREE.MeshPhysicalMaterial({
+          color: 0xfff8f4,
+          roughness: 0.04,
+          metalness: 0.0,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.02,
+          envMapIntensity: 2.2,
+        });
+        return;
+      }
+
+      if (isSclera) {
+        const m = (mesh.material as THREE.MeshStandardMaterial).clone();
+        m.color.setHex(0xffffff);
+        m.roughness = 0.10;
+        m.emissive.setHex(0x453d36);
+        m.emissiveIntensity = 0.44;
+        m.envMapIntensity = 1.0;
+        mesh.material = m;
+        return;
+      }
+
+      if (isIris) {
+        const m = (mesh.material as THREE.MeshStandardMaterial).clone();
+        m.roughness = 0.12;
+        m.envMapIntensity = 1.2;
+        if (m.map) {
+          m.map.anisotropy = 4;
+          m.emissive.setHex(0xffffff);
+          m.emissiveMap = m.map;
+          m.emissiveIntensity = 0.30;
+        }
+        mesh.material = m;
+        return;
+      }
+
+      if (nm === 'Outa_BrowCore') {
+        const m = (mesh.material as THREE.MeshStandardMaterial).clone();
+        m.color.setHex(0x9b5a34);
+        m.emissive.setHex(0x281105);
+        m.emissiveIntensity = 0.32;
+        m.roughness = 0.72;
+        mesh.material = m;
+        return;
+      }
+
+      if (isHairCard) {
+        const m = (mesh.material as THREE.MeshStandardMaterial).clone();
+        m.alphaTest = 0.30;
+        m.transparent = false;
+        m.depthWrite = true;
+        m.side = THREE.DoubleSide;
+        m.color.setHex(0xdc9664);
+        m.emissive.setHex(0x3a1908);
+        m.emissiveIntensity = 0.42;
+        m.roughness = 0.56;
+        m.metalness = 0.0;
+        m.envMapIntensity = 0.85;
+        if (m.map) m.map.anisotropy = 4;
+        mesh.material = m;
+        return;
+      }
+
+      if (isFurBody) {
+        const m = (mesh.material as THREE.MeshStandardMaterial).clone();
+        m.color.setHex(0xb87042);
+        m.emissive.setHex(0x2c1205);
+        m.emissiveIntensity = 0.25;
+        m.roughness = 0.88;
+        m.envMapIntensity = 0.65;
+        mesh.material = m;
+        // Attach real-time volumetric Shell Fur directly onto Outa_FurBody!
+        this.shellFur?.dispose();
+        this.shellFur = new OutaShellFur(mesh, quality);
+        return;
+      }
+
+      if (isNose) {
+        const src = mesh.material as THREE.MeshStandardMaterial;
+        const phys = new THREE.MeshPhysicalMaterial({
+          color: src.color ? src.color.clone() : new THREE.Color(0xd65745),
+          normalMap: src.normalMap ?? null,
+          normalScale: src.normalScale ? src.normalScale.clone() : new THREE.Vector2(0.35, 0.35),
+          roughness: 0.32,
+          clearcoat: 0.32,
+          clearcoatRoughness: 0.24,
+          envMapIntensity: 1.2,
+        });
+        applyFakeSss(phys, 0xff5a3c, 0.44, this.sssBundles);
+        mesh.material = phys;
+        return;
+      }
+
+      if (isSkin) {
+        const m = (mesh.material as THREE.MeshStandardMaterial).clone();
+        m.roughness = isFace ? 0.48 : 0.50;
+        m.envMapIntensity = 0.90;
+        const sssCol = nm.startsWith('Outa_Ear_') ? 0xff623b : nm === 'Outa_Tongue' ? 0xff4c5b : 0xff7652;
+        const sssStr = nm.startsWith('Outa_Ear_') ? 0.48 : isFace ? 0.34 : 0.24;
+        applyFakeSss(m, sssCol, sssStr, this.sssBundles);
+        mesh.material = m;
+      }
     });
+
     // Seat Outa's sandals cleanly on ground y = 0
     this.heroModel.scale.setScalar(1.06);
     this.heroModel.position.y = 0.02;
@@ -90,6 +307,25 @@ export class PlayerRig {
       const k = this.currentToolKey;
       this.currentToolKey = null;
       this.setHeldTool(k);
+    }
+  }
+
+  public setQuality(quality: QualityId): void {
+    this.shellFur?.setQuality(quality);
+  }
+
+  public updateShading(camera: THREE.Camera, furParams: ShellFurUpdateParams): void {
+    if (this.shellFur) {
+      this.shellFur.update(furParams);
+    }
+    if (this.sssBundles.length > 0) {
+      // Transform world sunDir into view-space so fake SSS rim matches live time-of-day
+      this.tmpNormalMat.getNormalMatrix(camera.matrixWorldInverse);
+      this.tmpSunView.copy(furParams.sunDir).applyMatrix3(this.tmpNormalMat).normalize();
+      for (let i = 0; i < this.sssBundles.length; i++) {
+        this.sssBundles[i].uSssSunDir.value.copy(this.tmpSunView);
+        this.sssBundles[i].uSssDay.value = furParams.dayFactor;
+      }
     }
   }
 
@@ -125,7 +361,14 @@ export class PlayerRig {
     this.swingTimer = 0.34;
   }
 
-  public animate(elapsed: number, speedNorm: number, onGround: boolean, swimming: boolean, dayFactor: number): void {
+  public animate(
+    elapsed: number,
+    dt: number,
+    speedNorm: number,
+    onGround: boolean,
+    swimming: boolean,
+    dayFactor: number
+  ): void {
     const cycle = elapsed * (3.2 + speedNorm * 8.2);
     const bob = swimming
       ? Math.sin(elapsed * 3.8) * 0.12 - 0.16
@@ -146,8 +389,27 @@ export class PlayerRig {
       this.torso.scale.y = 1.0 + Math.sin(elapsed * 2.4) * 0.012;
     }
 
+    // Subtle natural periodic Pixar eye blink every ~3.4–5.6 s
+    if (this.eyeBlinkTargets.length > 0) {
+      this.blinkTimer -= dt;
+      if (this.blinkTimer <= 0 && this.blinkPhase <= 0) {
+        this.blinkPhase = 0.14;
+        this.blinkTimer = 3.4 + ((Math.sin(elapsed * 12.7) * 0.5 + 0.5) * 2.2);
+      }
+      let sy = 1.0;
+      if (this.blinkPhase > 0) {
+        this.blinkPhase = Math.max(0, this.blinkPhase - dt);
+        const t = 1.0 - this.blinkPhase / 0.14;
+        sy = 1.0 - Math.sin(t * Math.PI) * 0.88;
+      }
+      for (let i = 0; i < this.eyeBlinkTargets.length; i++) {
+        const tgt = this.eyeBlinkTargets[i];
+        tgt.obj.scale.y = tgt.baseScaleY * sy;
+      }
+    }
+
     if (this.swingTimer > 0) {
-      this.swingTimer = Math.max(0, this.swingTimer - 0.016);
+      this.swingTimer = Math.max(0, this.swingTimer - dt);
       const t = 1.0 - this.swingTimer / 0.34;
       const strike = Math.sin(t * Math.PI);
       if (this.armL) {
@@ -409,7 +671,7 @@ export class PlayerController {
 
     const hSpeed = Math.hypot(this.velocity.x, this.velocity.z);
     this.speedNorm = clamp(hSpeed / 10.0, 0, 1);
-    this.rig.animate(elapsed, this.speedNorm, this.onGround, this.swimming, dayFactor);
+    this.rig.animate(elapsed, dt, this.speedNorm, this.onGround, this.swimming, dayFactor);
 
     if (this.onGround && hSpeed > 1.0) {
       this.stepAccum += hSpeed * dt;
