@@ -100,7 +100,7 @@ export class PhotorealPostPipeline {
 
   constructor(
     private renderer: THREE.WebGLRenderer,
-    scene: THREE.Scene,
+    private scene: THREE.Scene,
     camera: THREE.PerspectiveCamera,
     width: number,
     height: number
@@ -178,8 +178,18 @@ export class PhotorealPostPipeline {
     dayFactor: number,
     sunsetFactor: number,
     weatherDamp: number,
-    opts: { aoEnabled: boolean; bloomEnabled: boolean; godRaysEnabled: boolean; directFallback?: boolean }
+    opts: {
+      aoEnabled: boolean;
+      bloomEnabled: boolean;
+      godRaysEnabled: boolean;
+      directFallback?: boolean;
+      bypassComposer?: boolean;
+    }
   ): void {
+    if (opts.bypassComposer) {
+      this.renderer.render(this.scene, camera);
+      return;
+    }
     if (opts.directFallback) {
       this.composer.render();
       return;

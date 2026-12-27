@@ -75,8 +75,20 @@ async function bootstrap() {
 
   const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.innerWidth < 960;
   const prefs = loadPrefs();
-  const weakHardware = isMobile && (navigator.hardwareConcurrency || 8) <= 4;
-  const defaultQuality: QualityId = prefs.quality ?? (weakHardware ? 'eco' : isMobile ? 'balanced' : 'ultra');
+  const deviceMem = (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 8;
+  const cores = navigator.hardwareConcurrency || 8;
+  const veryWeakHardware = isMobile && (deviceMem <= 2 || cores <= 2);
+  const weakHardware = isMobile && cores <= 4;
+  const defaultQuality: QualityId =
+    prefs.quality && prefs.quality in QUALITY_PRESETS
+      ? prefs.quality
+      : veryWeakHardware
+        ? 'eco_plus'
+        : weakHardware
+          ? 'eco'
+          : isMobile
+            ? 'balanced'
+            : 'ultra';
   const defPreset = QUALITY_PRESETS[defaultQuality];
 
   const state: WorldState = {
@@ -141,9 +153,10 @@ async function bootstrap() {
   const syncRendererSize = (forcePostResize = false) => {
     const { w, h } = getViewportSize();
     const preset = QUALITY_PRESETS[state.quality];
+    const minDpr = state.quality === 'eco_plus' ? 0.6 : 0.75;
     const targetDpr = clamp(
       Math.min(window.devicePixelRatio || 1, preset.dprCap) * (state.autoResolution ? dprScale : 1.0),
-      0.75,
+      minDpr,
       preset.dprCap
     );
     const changed = w !== lastResizeW || h !== lastResizeH || Math.abs(renderer.getPixelRatio() - targetDpr) > 0.04;
@@ -997,8 +1010,9 @@ async function bootstrap() {
     perfTick += dt;
     if (state.autoResolution && perfTick >= 2.5 && elapsed > 4.0) {
       perfTick = 0;
-      if (fpsSmooth < 29 && dprScale > 0.72) {
-        dprScale = Math.max(0.72, dprScale - 0.12);
+      const minScale = state.quality === 'eco_plus' ? 0.62 : 0.72;
+      if (fpsSmooth < 29 && dprScale > minScale) {
+        dprScale = Math.max(minScale, dprScale - 0.12);
         syncRendererSize(false);
       } else if (fpsSmooth > 52 && dprScale < 1.0) {
         dprScale = Math.min(1.0, dprScale + 0.08);
@@ -1079,8 +1093,8 @@ async function bootstrap() {
     water.update(dt, elapsed, sky.colors, state, (scene.fog as THREE.FogExp2).density, player.position, inWater);
     assets.update(dt, elapsed, player.position, state, preset, sky.colors.dayFactor);
     placement.update(elapsed, player.position, player.camYaw, sky.colors.dayFactor);
-    particles.update(dt, elapsed, player.position, state, sky.colors.dayFactor);
-    wildlife.update(elapsed, state, sky.colors.dayFactor);
+    particles.update(dt, elapsed, player.position, state, sky.colors.dayFactor, preset.particleScale);
+    wildlife.update(elapsed, state, sky.colors.dayFactor, preset.particleScale);
     sound.update(dt, player.position, state, sky.colors.dayFactor);
 
     // Update fishing bobber & bite trigger
@@ -1228,6 +1242,7 @@ async function bootstrap() {
       bloomEnabled: preset.bloomEnabled,
       godRaysEnabled: state.godRaysEnabled && preset.godRaysEnabled,
       directFallback: state.quality === 'eco',
+      bypassComposer: state.quality === 'eco_plus',
     });
   };
 

@@ -228,7 +228,8 @@ export class GameHUD {
               </div>
               <div class="start-group">
                 <div class="start-label">Qualité graphique</div>
-                <div class="start-chips">
+                <div class="start-chips quality-four">
+                  <button type="button" class="ai-chip" data-start-quality="eco_plus">Éco +</button>
                   <button type="button" class="ai-chip" data-start-quality="eco">Éco</button>
                   <button type="button" class="ai-chip" data-start-quality="balanced">Moyenne</button>
                   <button type="button" class="ai-chip" data-start-quality="ultra">Élevée</button>
@@ -435,7 +436,8 @@ export class GameHUD {
 
           <div class="drawer-section">
             <div class="drawer-title"><span>Qualité & Rendu</span></div>
-            <div class="chip-grid three" id="quality-chips"></div>
+            <div class="chip-grid four" id="quality-chips"></div>
+            <div class="inv-hint" style="margin:6px 0 0">Éco + : optimisé tablettes premiers prix (sans ombres, ni post-traitement, ni Shell Fur).</div>
             <div class="chip-grid" style="margin-top:8px">
               <button class="chip" id="chip-ao">Ombres AO (GTAO)</button>
               <button class="chip" id="chip-godrays">Rayons solaires</button>
@@ -644,7 +646,7 @@ export class GameHUD {
 
     // Quality chips
     const qGrid = this.root.querySelector('#quality-chips')!;
-    (['eco', 'balanced', 'ultra'] as QualityId[]).forEach((q) => {
+    (['eco_plus', 'eco', 'balanced', 'ultra'] as QualityId[]).forEach((q) => {
       const b = document.createElement('button');
       b.className = 'chip';
       b.dataset.quality = q;
@@ -752,7 +754,8 @@ export class GameHUD {
     });
     this.root.querySelector('#btn-quality-quick')!.addEventListener('click', () => {
       this.haptic(8);
-      const next: QualityId = this.state.quality === 'ultra' ? 'balanced' : 'ultra';
+      const order: QualityId[] = ['eco_plus', 'eco', 'balanced', 'ultra'];
+      const next = order[(order.indexOf(this.state.quality) + 1) % order.length];
       this.cb.onQualityChange(next);
       this.syncDrawerUi();
     });

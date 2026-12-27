@@ -144,14 +144,20 @@ export class WildlifeSystem {
     this.group.add(this.flyL, this.flyR);
   }
 
-  public update(elapsed: number, state: WorldState, dayFactor: number): void {
+  public update(elapsed: number, state: WorldState, dayFactor: number, densityScale = 1.0): void {
+    const scale = Math.max(0.25, Math.min(1.0, densityScale));
+    const birdLimit = Math.max(6, Math.round(this.birds.length * scale));
+    const flyLimit = scale <= 0.3 ? 0 : Math.max(10, Math.round(this.butterflies.length * scale));
+
     // Birds soar quietly during day & dusk, fewer visible at deep night
     const showBirds = dayFactor > 0.14;
     this.birdL.visible = showBirds;
     this.birdR.visible = showBirds;
+    this.birdL.count = birdLimit;
+    this.birdR.count = birdLimit;
 
     if (showBirds) {
-      for (let i = 0; i < this.birds.length; i++) {
+      for (let i = 0; i < birdLimit; i++) {
         const b = this.birds[i];
         const ang = elapsed * b.speed + b.phase;
         const x = b.cx + Math.cos(ang) * b.radius;
@@ -177,12 +183,14 @@ export class WildlifeSystem {
       this.birdR.instanceMatrix.needsUpdate = true;
     }
 
-    // Butterflies dance on sunny spring/summer afternoons!
-    const showFlies = dayFactor > 0.35 && state.snowAmount < 0.25 && state.weather !== 'rain';
+    // Butterflies dance on sunny spring/summer afternoons (hidden in Éco + to save fillrate!)
+    const showFlies = flyLimit > 0 && dayFactor > 0.35 && state.snowAmount < 0.25 && state.weather !== 'rain';
     this.flyL.visible = showFlies;
     this.flyR.visible = showFlies;
+    this.flyL.count = flyLimit;
+    this.flyR.count = flyLimit;
     if (showFlies) {
-      for (let i = 0; i < this.butterflies.length; i++) {
+      for (let i = 0; i < flyLimit; i++) {
         const f = this.butterflies[i];
         const t = elapsed * f.speed + f.phase;
         const x = f.anchorX + Math.sin(t) * f.radius;

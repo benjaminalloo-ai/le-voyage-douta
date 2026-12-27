@@ -148,7 +148,22 @@ export class AtmosphereParticles {
     this.group.add(this.fireflyPts);
   }
 
-  public update(dt: number, elapsed: number, playerPos: THREE.Vector3, state: WorldState, dayFactor: number): void {
+  public update(
+    dt: number,
+    elapsed: number,
+    playerPos: THREE.Vector3,
+    state: WorldState,
+    dayFactor: number,
+    particleScale = 1.0
+  ): void {
+    const scale = Math.max(0.15, Math.min(1.0, particleScale));
+    const activeSeason = Math.max(16, Math.round(this.countSeason * scale));
+    const activeRain = Math.max(24, Math.round(this.countRain * scale));
+    const activeFly = Math.max(8, Math.round(this.countFly * scale));
+    this.seasonPts.geometry.setDrawRange(0, activeSeason);
+    this.rainPts.geometry.setDrawRange(0, activeRain);
+    this.fireflyPts.geometry.setDrawRange(0, activeFly);
+
     const wx = Math.cos(state.windAngle) * state.windStrength;
     const wz = Math.sin(state.windAngle) * state.windStrength;
 
@@ -182,7 +197,7 @@ export class AtmosphereParticles {
 
     const hs = this.spread * 0.5;
     const sa = this.seasonPts.geometry.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < this.countSeason; i++) {
+    for (let i = 0; i < activeSeason; i++) {
       const sd = this.seasonSeeds[i];
       let x = sa.getX(i) + (wx * 2.4 + Math.sin(elapsed * 1.4 + sd) * 0.8) * dt;
       let y = sa.getY(i) - (fallSpeed + Math.sin(elapsed * 0.9 + sd) * 0.25) * dt;
@@ -200,7 +215,7 @@ export class AtmosphereParticles {
     this.rainMat.opacity = THREE.MathUtils.lerp(this.rainMat.opacity, wantRain ? 0.65 : 0.0, Math.min(1, dt * 2.5));
     if (this.rainMat.opacity > 0.02) {
       const ra = this.rainPts.geometry.getAttribute('position') as THREE.BufferAttribute;
-      for (let i = 0; i < this.countRain; i++) {
+      for (let i = 0; i < activeRain; i++) {
         let x = ra.getX(i) + wx * 3.5 * dt;
         let y = ra.getY(i) - 18.0 * dt;
         let z = ra.getZ(i) + wz * 3.5 * dt;
@@ -218,7 +233,7 @@ export class AtmosphereParticles {
     this.fireflyMat.opacity = nightVis * (0.85 + Math.sin(elapsed * 3.2) * 0.15);
     if (this.fireflyMat.opacity > 0.02) {
       const fa = this.fireflyPts.geometry.getAttribute('position') as THREE.BufferAttribute;
-      for (let i = 0; i < this.countFly; i++) {
+      for (let i = 0; i < activeFly; i++) {
         const sd = this.flySeeds[i];
         let x = fa.getX(i) + Math.sin(elapsed * 0.8 + sd) * 0.55 * dt;
         let y = fa.getY(i) + Math.cos(elapsed * 1.3 + sd * 1.7) * 0.35 * dt;

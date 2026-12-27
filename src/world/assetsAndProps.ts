@@ -93,6 +93,8 @@ export class WorldAssets {
   private oakPositions: THREE.Vector3[] = [];
   private oakLod0Parts: THREE.InstancedMesh[] = [];
   private oakLod1Parts: THREE.InstancedMesh[] = [];
+  private scaledScatterMeshes: { mesh: THREE.InstancedMesh; maxCount: number; tier: 'decor' | 'micro' }[] = [];
+  private lastDecorScale = -1;
 
   private campfireLight: THREE.PointLight | null = null;
   private emberPoints: THREE.Points | null = null;
@@ -1104,6 +1106,12 @@ export class WorldAssets {
       if (mats.length === 0) return;
       const parts = loaded.get(key);
       if (!parts) return;
+      const tier: 'decor' | 'micro' | null =
+        key === 'river_pebbles' || key === 'mushroom_cluster' || key === 'shelf_mushrooms'
+          ? 'micro'
+          : key === 'fern' || key === 'bush' || key === 'berry_bush' || key === 'reeds'
+            ? 'decor'
+            : null;
       for (const p of parts) {
         const im = new THREE.InstancedMesh(p.geometry, p.material, mats.length);
         for (let i = 0; i < mats.length; i++) im.setMatrixAt(i, mats[i]);
@@ -1112,6 +1120,7 @@ export class WorldAssets {
         im.receiveShadow = true;
         im.computeBoundingSphere();
         this.group.add(im);
+        if (tier) this.scaledScatterMeshes.push({ mesh: im, maxCount: mats.length, tier });
       }
     };
 
@@ -1428,11 +1437,31 @@ export class WorldAssets {
       'ph_dead_trunk',
       'ph_moss_stump',
     ]);
+    const microKeys = new Set([
+      'ph_ground_weed',
+      'ph_moss_patch',
+      'ph_flower_yellow',
+      'ph_flower_orange',
+      'ph_dandelion',
+      'ph_dry_branches',
+    ]);
+    const decorKeys = new Set([
+      'ph_anthurium',
+      'ph_calathea',
+      'ph_fern',
+      'ph_sorrel_shrub',
+      'ph_wild_shrub',
+    ]);
     for (const [key, mats] of buckets.entries()) {
       if (mats.length === 0) continue;
       const parts = loaded.get(key);
       if (!parts) continue;
       const cast = castKeys.has(key);
+      const tier: 'decor' | 'micro' | null = microKeys.has(key)
+        ? 'micro'
+        : decorKeys.has(key)
+          ? 'decor'
+          : null;
       for (const p of parts) {
         const im = new THREE.InstancedMesh(p.geometry, p.material, mats.length);
         for (let i = 0; i < mats.length; i++) im.setMatrixAt(i, mats[i]);
@@ -1441,6 +1470,7 @@ export class WorldAssets {
         im.receiveShadow = true;
         im.computeBoundingSphere();
         this.group.add(im);
+        if (tier) this.scaledScatterMeshes.push({ mesh: im, maxCount: mats.length, tier });
       }
     }
   }
@@ -1761,6 +1791,23 @@ export class WorldAssets {
     for (const fm of this.flowerMeshes) {
       fm.visible = !hideFlowers;
       fm.count = Math.min(fm.instanceMatrix.count, halfFlowers);
+    }
+
+    if (quality.decorScale !== this.lastDecorScale) {
+      this.lastDecorScale = quality.decorScale;
+      const ds = quality.decorScale;
+      const hideMicro = ds < 0.5;
+      for (let i = 0; i < this.scaledScatterMeshes.length; i++) {
+        const entry = this.scaledScatterMeshes[i];
+        if (entry.tier === 'micro') {
+          entry.mesh.visible = !hideMicro;
+          entry.mesh.count = hideMicro ? 0 : entry.maxCount;
+        } else {
+          const target = ds >= 0.99 ? entry.maxCount : Math.max(2, Math.round(entry.maxCount * ds));
+          entry.mesh.visible = target > 0;
+          entry.mesh.count = target;
+        }
+      }
     }
 
     // Flickering warm campfire light + rising embers

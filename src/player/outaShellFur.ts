@@ -17,9 +17,10 @@ export interface ShellFurUpdateParams {
 
 const MAX_SHELLS = 20;
 const QUALITY_SHELL_COUNT: Record<QualityId, number> = {
-  ultra: 20,
-  balanced: 14,
+  eco_plus: 0,
   eco: 8,
+  balanced: 14,
+  ultra: 20,
 };
 
 const VERT_SHADER = /* glsl */ `
@@ -247,6 +248,7 @@ export class OutaShellFur {
   public setQuality(quality: QualityId): void {
     this.activeQuality = quality;
     const count = QUALITY_SHELL_COUNT[quality];
+    this.group.visible = count > 0;
     for (let i = 0; i < this.shells.length; i++) {
       const visible = i < count;
       this.shells[i].visible = visible;

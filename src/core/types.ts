@@ -1,6 +1,6 @@
 export type SeasonId = 'spring' | 'summer' | 'autumn' | 'winter';
 export type WeatherId = 'clear' | 'breeze' | 'fog' | 'rain';
-export type QualityId = 'eco' | 'balanced' | 'ultra';
+export type QualityId = 'eco_plus' | 'eco' | 'balanced' | 'ultra';
 export type BiomeId = 'highland' | 'forest' | 'meadow' | 'bank';
 export type CameraPresetId = 'close' | 'balanced' | 'far' | 'cinematic' | 'first_person';
 
@@ -85,9 +85,27 @@ export interface QualityPreset {
   fogDensityMult: number;
   lodDistance: number;
   viewDistance: number;
+  decorScale: number;
 }
 
 export const QUALITY_PRESETS: Record<QualityId, QualityPreset> = {
+  eco_plus: {
+    label: 'Éco +',
+    dprCap: 0.9,
+    shadowMapSize: 256,
+    shadowsEnabled: false,
+    dofEnabled: false,
+    aoEnabled: false,
+    bloomEnabled: false,
+    godRaysEnabled: false,
+    grassCount: 1100,
+    flowerCount: 180,
+    particleScale: 0.25,
+    fogDensityMult: 1.55,
+    lodDistance: 38,
+    viewDistance: 210,
+    decorScale: 0.16,
+  },
   eco: {
     label: 'Éco',
     dprCap: 1.25,
@@ -103,6 +121,7 @@ export const QUALITY_PRESETS: Record<QualityId, QualityPreset> = {
     fogDensityMult: 1.22,
     lodDistance: 72,
     viewDistance: 330,
+    decorScale: 1.0,
   },
   balanced: {
     label: 'Moyenne',
@@ -119,6 +138,7 @@ export const QUALITY_PRESETS: Record<QualityId, QualityPreset> = {
     fogDensityMult: 1.0,
     lodDistance: 112,
     viewDistance: 480,
+    decorScale: 1.0,
   },
   ultra: {
     label: 'Élevée',
@@ -135,6 +155,7 @@ export const QUALITY_PRESETS: Record<QualityId, QualityPreset> = {
     fogDensityMult: 0.96,
     lodDistance: 155,
     viewDistance: 600,
+    decorScale: 1.0,
   },
 };
 
