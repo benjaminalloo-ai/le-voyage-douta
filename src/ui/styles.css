@@ -2682,3 +2682,708 @@ body {
   }
 }
 
+/* ===== V9: MULTI-SLOTS, MII CREATOR, MULTIPLAYER, MINECRAFT VOXEL BAR ===== */
+.slots-wrap {
+  margin-top: 8px;
+  background: rgba(18, 12, 8, 0.48);
+  border: 1px solid rgba(214, 174, 106, 0.28);
+  border-radius: 12px;
+  padding: 6px 8px;
+}
+
+.slots-list {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.slot-card {
+  min-width: 248px;
+  flex: 1 0 248px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 10px;
+  background: rgba(255, 244, 218, 0.08);
+  border: 1px solid rgba(214, 174, 106, 0.28);
+  color: #f8eed6;
+}
+
+.slot-card.active {
+  border-color: #f6cd6d;
+  background: rgba(246, 205, 109, 0.14);
+}
+
+.slot-info {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-align: left;
+}
+
+.slot-info strong {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.78rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.slot-info small {
+  display: block;
+  font-size: 0.62rem;
+  color: rgba(248, 238, 214, 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.slot-badge {
+  font-size: 0.56rem;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(217, 145, 43, 0.35);
+  color: #ffe7ad;
+}
+
+.slot-badge.mii {
+  background: rgba(66, 216, 255, 0.28);
+  color: #aef4ff;
+}
+
+.slot-btns {
+  display: flex;
+  gap: 4px;
+}
+
+.slot-play,
+.slot-del {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: none;
+  cursor: pointer;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.slot-play {
+  background: linear-gradient(135deg, #f8d47c, #d9912b);
+  color: #21180b;
+}
+
+.slot-del {
+  background: rgba(240, 98, 119, 0.26);
+  color: #ffc2ca;
+}
+
+.start-util-btn.mii-accent {
+  border-color: rgba(248, 212, 124, 0.62);
+  background: rgba(248, 212, 124, 0.14);
+}
+
+.start-util-btn.mp-accent {
+  border-color: rgba(66, 232, 255, 0.55);
+  background: rgba(66, 232, 255, 0.12);
+}
+
+.drawer-quit-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.icon-btn.wood-icon-btn.active {
+  border-color: #6df0b5;
+  box-shadow: 0 0 0 2px rgba(76, 194, 156, 0.5), 0 6px 16px rgba(0, 0, 0, 0.42);
+}
+
+.mp-btn-wrap {
+  position: relative;
+}
+
+.mp-hud-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: transparent;
+  border: 1.5px solid transparent;
+  pointer-events: none;
+}
+
+.mp-hud-dot.waiting {
+  background: #f5b942;
+  border-color: #20150c;
+}
+
+.mp-hud-dot.connected {
+  background: #42e89d;
+  border-color: #0e241b;
+  box-shadow: 0 0 8px #42e89d;
+}
+
+/* Mii Creator & Multiplayer Modals */
+.mii-modal,
+.mp-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 68;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: rgba(10, 14, 12, 0.72);
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+}
+
+.mii-modal.open,
+.mp-modal.open {
+  display: flex;
+}
+
+.mii-card,
+.mp-card {
+  width: min(760px, 96vw);
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, rgba(44, 30, 19, 0.96), rgba(24, 17, 12, 0.98));
+  border: 1.5px solid rgba(214, 174, 106, 0.62);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  color: #f8eed6;
+  overflow: hidden;
+}
+
+.mp-card {
+  width: min(580px, 96vw);
+  overflow-y: auto;
+}
+
+.mii-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 800;
+  color: #f8d47c;
+  font-size: 0.94rem;
+}
+
+.mii-head span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.mii-layout {
+  display: grid;
+  grid-template-columns: 248px 1fr;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.mii-preview-col {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-height: 0;
+}
+
+.mii-mode-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+
+.mii-canvas-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 210px;
+  border-radius: 16px;
+  background: radial-gradient(circle at 50% 42%, #3a5646, #1b2822 72%);
+  border: 1.5px solid rgba(214, 174, 106, 0.42);
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+}
+
+.mii-canvas-wrap:active {
+  cursor: grabbing;
+}
+
+.mii-canvas-wrap canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.mii-canvas-hint {
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.62rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.46);
+  color: rgba(255, 244, 218, 0.8);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.mii-presets-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.mii-rand-btn {
+  min-height: 32px;
+  font-size: 0.74rem;
+}
+
+.mii-controls-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.mii-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.mii-controls-body {
+  flex: 1;
+  overflow-y: auto;
+  padding-right: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.mii-field-lbl {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #e4c486;
+  margin-bottom: 4px;
+}
+
+.mii-input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 38px;
+  border-radius: 10px;
+  border: 1px solid rgba(214, 174, 106, 0.46);
+  background: rgba(14, 10, 8, 0.68);
+  color: #fff6e0;
+  padding: 6px 11px;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.mii-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.mii-opt {
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 240, 210, 0.22);
+  background: rgba(255, 244, 218, 0.07);
+  color: #f4ebd2;
+  font-size: 0.73rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mii-opt.active {
+  background: rgba(248, 212, 124, 0.28);
+  border-color: #f8d47c;
+  color: #fff9e8;
+}
+
+.mii-swatch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mii-swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.mii-swatch.active {
+  border-color: #fff8dc;
+  box-shadow: 0 0 0 2.5px #d9912b;
+  transform: scale(1.12);
+}
+
+.mii-outa-note {
+  background: rgba(76, 194, 156, 0.12);
+  border: 1px solid rgba(76, 194, 156, 0.36);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.mii-outa-note p {
+  margin: 5px 0 0;
+  color: rgba(248, 238, 214, 0.85);
+}
+
+.mii-footer {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+/* Multiplayer modal details */
+.mp-status-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: rgba(14, 10, 8, 0.56);
+  border: 1px solid rgba(214, 174, 106, 0.3);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.mp-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #6c6a64;
+}
+
+.mp-dot.waiting {
+  background: #f5b942;
+  box-shadow: 0 0 8px #f5b942;
+}
+
+.mp-dot.connected {
+  background: #42e89d;
+  box-shadow: 0 0 8px #42e89d;
+}
+
+.mp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.mp-box {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px;
+  border-radius: 13px;
+  background: rgba(255, 244, 218, 0.06);
+  border: 1px solid rgba(214, 174, 106, 0.25);
+}
+
+.mp-box strong {
+  font-size: 0.84rem;
+  color: #f8d47c;
+}
+
+.mp-box small {
+  font-size: 0.68rem;
+  color: rgba(248, 238, 214, 0.74);
+  line-height: 1.3;
+}
+
+.mp-act {
+  min-height: 38px;
+  font-size: 0.82rem;
+}
+
+.mp-input {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  text-align: center;
+  font-weight: 800;
+}
+
+.mp-code-display {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 10px;
+  background: rgba(10, 20, 16, 0.68);
+  border: 1px dashed #6df0b5;
+}
+
+.mp-code-val {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 1.24rem;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #8ef4ff;
+  user-select: all;
+}
+
+.mp-copy-row {
+  display: flex;
+  gap: 5px;
+  width: 100%;
+}
+
+.mp-copy-row .chip {
+  flex: 1;
+  min-height: 30px;
+  font-size: 0.68rem;
+}
+
+.mp-chat-wrap {
+  background: rgba(14, 10, 8, 0.56);
+  border: 1px solid rgba(214, 174, 106, 0.28);
+  border-radius: 12px;
+  padding: 8px;
+}
+
+.mp-chat-log {
+  max-height: 82px;
+  overflow-y: auto;
+  font-size: 0.74rem;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 6px;
+}
+
+.mp-msg b {
+  color: #8ef4ff;
+}
+
+.mp-emotes {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  margin-bottom: 6px;
+}
+
+.mp-chat-row {
+  display: flex;
+  gap: 6px;
+}
+
+.mp-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.mp-note {
+  font-size: 0.64rem;
+  color: rgba(248, 238, 214, 0.64);
+  line-height: 1.3;
+}
+
+/* Minecraft-style Voxel Block Builder Hotbar */
+.voxel-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(14px + var(--safe-b));
+  transform: translateX(-50%) translateY(160%);
+  width: min(760px, 94vw);
+  padding: 8px 10px;
+  border-radius: 18px;
+  background: rgba(34, 24, 16, 0.92);
+  border: 1.5px solid #e2bc78;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(14px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 47;
+  pointer-events: auto;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.voxel-bar.show {
+  transform: translateX(-50%) translateY(0);
+}
+
+.photo-mode .voxel-bar {
+  display: none !important;
+}
+
+#ui-root:has(.voxel-bar.show) .hint-desktop {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.vx-swatches {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.vx-chip {
+  flex: 1 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(255, 240, 210, 0.18);
+  background: rgba(255, 244, 218, 0.08);
+  color: #f8eed6;
+  font-size: 0.70rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.vx-chip.active {
+  border-color: #6df0b5;
+  background: rgba(76, 194, 156, 0.25);
+  color: #ffffff;
+}
+
+.vx-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1px solid rgba(0, 0, 0, 0.45);
+  display: inline-block;
+}
+
+.vx-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.vx-height {
+  min-width: 44px;
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #f8d47c;
+}
+
+.vx-btn {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(214, 174, 106, 0.42);
+  background: rgba(255, 244, 218, 0.10);
+  color: #f8eed6;
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.vx-btn.place {
+  background: linear-gradient(135deg, #56df94, #289e6f);
+  color: #0e241b;
+  border-color: #a9f5d0;
+}
+
+.vx-btn.break {
+  background: rgba(240, 98, 119, 0.28);
+  color: #ffd0d7;
+  border-color: rgba(240, 98, 119, 0.55);
+}
+
+.vx-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+/* Mobile landscape compact polish for V9 */
+@media (max-height: 460px) {
+  .mii-card {
+    padding: 8px 10px;
+    gap: 6px;
+    max-height: 96vh;
+  }
+  .mii-layout {
+    grid-template-columns: 185px 1fr;
+    gap: 8px;
+  }
+  .mii-canvas-wrap {
+    min-height: 120px;
+  }
+  .mii-presets-row {
+    display: none;
+  }
+  .voxel-bar {
+    bottom: calc(6px + var(--safe-b));
+    padding: 5px 8px;
+    gap: 4px;
+    width: min(620px, 82vw);
+  }
+  .slots-wrap {
+    margin-top: 5px;
+    padding: 4px 6px;
+  }
+  .slot-card {
+    min-width: 232px;
+    flex: 1 0 232px;
+    padding: 4px 8px;
+  }
+  .top-actions.wood-actions {
+    margin-right: 110px;
+    gap: 4px;
+  }
+  .icon-btn.wood-icon-btn {
+    width: 35px;
+    height: 35px;
+  }
+}
+
+@media (max-width: 600px) {
+  .mii-layout {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+  .mii-canvas-wrap {
+    min-height: 180px;
+  }
+  .mp-grid {
+    grid-template-columns: 1fr;
+  }
+  .start-footer {
+    flex-wrap: wrap;
+  }
+}
+
+

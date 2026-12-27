@@ -101,6 +101,31 @@ export class ExplorationSystem {
     return true;
   }
 
+  public exportData(): { pois: string[]; species: string[] } {
+    return {
+      pois: Array.from(this.discovered),
+      species: Array.from(this.speciesFound),
+    };
+  }
+
+  public importData(pois: string[], species: string[]): void {
+    this.discovered.clear();
+    this.speciesFound.clear();
+    for (const p of pois) this.discovered.add(p);
+    for (const s of species) this.speciesFound.add(s);
+    this.discovered.add('spawn_clearing');
+    this.speciesFound.add('oak');
+    this.save();
+  }
+
+  public reset(): void {
+    this.discovered.clear();
+    this.speciesFound.clear();
+    this.discovered.add('spawn_clearing');
+    this.speciesFound.add('oak');
+    this.save();
+  }
+
   private save(): void {
     try {
       localStorage.setItem(

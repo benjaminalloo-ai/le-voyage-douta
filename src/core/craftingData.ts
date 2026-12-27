@@ -9,12 +9,13 @@ export type ResourceId =
   | 'meat'
   | 'fish'
   | 'leather'
+  | 'wool'
   | 'plank'
   | 'cut_stone'
   | 'rope';
 
 export type ToolId = 'tool_stick' | 'tool_spear' | 'tool_axe' | 'tool_pickaxe' | 'tool_rod' | 'tool_shield';
-export type TradeId = 'lumberjack' | 'stonemason' | 'herbalist' | 'carpenter' | 'architect';
+export type TradeId = 'lumberjack' | 'stonemason' | 'herbalist' | 'carpenter' | 'architect' | 'builder' | 'engineer';
 export type VillagerRole = 'lumberjack' | 'stonemason' | 'herbalist' | 'fisher' | 'guard';
 
 export interface ResourceDef {
@@ -37,13 +38,14 @@ export const RESOURCES: Record<ResourceId, ResourceDef> = {
   meat: { id: 'meat', name: 'Viande fraîche', shortName: 'Viande', color: '#d85b4f', isRaw: true, healAmount: 38 },
   fish: { id: 'fish', name: 'Truite de rivière', shortName: 'Poisson', color: '#5bb8d9', isRaw: true, healAmount: 32 },
   leather: { id: 'leather', name: 'Cuir sauvage', shortName: 'Cuir', color: '#b37a4e', isRaw: true },
+  wool: { id: 'wool', name: 'Laine douce', shortName: 'Laine', color: '#f0ece1', isRaw: true },
   plank: { id: 'plank', name: 'Planches taillées', shortName: 'Planches', color: '#dfb074', isRaw: false },
   cut_stone: { id: 'cut_stone', name: 'Pierre polie', shortName: 'P. polie', color: '#cbd6dc', isRaw: false },
   rope: { id: 'rope', name: 'Cordage végétal', shortName: 'Cordage', color: '#a8cf74', isRaw: false },
 };
 
 export const RAW_RESOURCE_ORDER: ResourceId[] = [
-  'wood', 'stone', 'flint', 'plant', 'berry', 'mushroom', 'crystal', 'meat', 'fish', 'leather',
+  'wood', 'stone', 'flint', 'plant', 'berry', 'mushroom', 'crystal', 'meat', 'fish', 'leather', 'wool',
 ];
 export const REFINED_RESOURCE_ORDER: ResourceId[] = ['plank', 'cut_stone', 'rope'];
 
@@ -190,6 +192,20 @@ export const TRADES: TradeDef[] = [
     name: 'Architecte',
     color: '#6ecfb9',
     bonusDesc: '2× XP sur maisons, gardes & édifices',
+    primaryResources: [],
+  },
+  {
+    id: 'builder',
+    name: 'Bâtisseur',
+    color: '#d99e57',
+    bonusDesc: '2× XP sur blocs bois, pierre, brique & escaliers',
+    primaryResources: [],
+  },
+  {
+    id: 'engineer',
+    name: 'Ingénieur',
+    color: '#64c5eb',
+    bonusDesc: '2× XP sur remparts, verre & torches lumineuses',
     primaryResources: [],
   },
 ];

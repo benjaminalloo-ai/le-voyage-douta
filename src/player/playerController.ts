@@ -3,6 +3,8 @@ import { getWalkableHeight, WORLD_HALF } from '../world/terrainMath';
 import { clamp, lerp } from '../core/noise';
 import { CAMERA_PRESETS, type CameraPresetId, type ColliderCircle, type QualityId } from '../core/types';
 import { OutaShellFur, type ShellFurUpdateParams } from './outaShellFur';
+import { buildMiiInstance, makeNameplate, type MiiConfig } from './miiSystem';
+import type { VoxelBlockSystem } from '../world/voxelBlocks';
 
 const PRESET_ORDER: CameraPresetId[] = ['close', 'balanced', 'far', 'cinematic', 'first_person'];
 
@@ -76,12 +78,22 @@ export class PlayerRig {
   private body = new THREE.Group();
   private placeholder = new THREE.Group();
   private heroModel: THREE.Object3D | null = null;
+  private miiModel: THREE.Group | null = null;
+  private activeMode: 'outa' | 'mii' = 'outa';
+  private outaParts: {
+    armL: THREE.Object3D | null;
+    armR: THREE.Object3D | null;
+    legL: THREE.Object3D | null;
+    legR: THREE.Object3D | null;
+    torso: THREE.Object3D | null;
+  } = { armL: null, armR: null, legL: null, legR: null, torso: null };
   private armL: THREE.Object3D | null = null;
   private armR: THREE.Object3D | null = null;
   private legL: THREE.Object3D | null = null;
   private legR: THREE.Object3D | null = null;
   private torso: THREE.Object3D | null = null;
   private shellFur: OutaShellFur | null = null;
+  private nameplate: THREE.Sprite | null = null;
   private sssBundles: SssUniformBundle[] = [];
   private eyeBlinkTargets: { obj: THREE.Object3D; baseScaleY: number }[] = [];
   private blinkTimer = 3.2;
@@ -284,17 +296,34 @@ export class PlayerRig {
       }
     });
 
+    // Save Outa limb references so swapping back from Mii -> Outa is instant and zero-cost
+    this.outaParts = {
+      armL: this.armL,
+      armR: this.armR,
+      legL: this.legL,
+      legR: this.legR,
+      torso: this.torso,
+    };
+
     // Seat Outa's sandals cleanly on ground y = 0
     this.heroModel.scale.setScalar(1.06);
     this.heroModel.position.y = 0.02;
     this.placeholder.visible = false;
     this.body.add(this.heroModel);
+    this.heroModel.visible = this.activeMode === 'outa';
 
     // Mount weapon socket in Outa's screen-right hand (Blender -X = armL) matching reference pose!
-    if (this.armL) {
-      this.toolSocket.position.set(-0.18, -0.49, -0.10);
+    if (this.activeMode === 'outa') {
+      this.attachToolSocketTo(this.armL, -0.18, -0.49, -0.10);
+    }
+  }
+
+  private attachToolSocketTo(targetArm: THREE.Object3D | null, x: number, y: number, z: number): void {
+    if (this.toolSocket.parent) this.toolSocket.parent.remove(this.toolSocket);
+    if (targetArm) {
+      this.toolSocket.position.set(x, y, z);
       this.toolSocket.rotation.set(0.08, 0, 0);
-      this.armL.add(this.toolSocket);
+      targetArm.add(this.toolSocket);
     } else if (this.armR) {
       this.toolSocket.position.set(0.20, -0.50, 0.12);
       this.toolSocket.rotation.set(0.08, 0, 0);
@@ -310,15 +339,92 @@ export class PlayerRig {
     }
   }
 
+  public setHeroConfig(cfg: MiiConfig, miiProto: THREE.Object3D | null, quality: QualityId): void {
+    // Update floating nameplate only when customized / in Mii mode
+    if (this.nameplate) {
+      this.body.remove(this.nameplate);
+      const mat = this.nameplate.material as THREE.SpriteMaterial;
+      mat.map?.dispose();
+      mat.dispose();
+      this.nameplate = null;
+    }
+    const cleanName = (cfg.name || 'Outa').trim();
+    if (cfg.mode === 'mii' || (cleanName && cleanName !== 'Outa')) {
+      this.nameplate = makeNameplate(cleanName || 'Aventurier', '#fff7e0', 'rgba(28, 20, 14, 0.76)');
+      this.nameplate.position.set(0, 2.48, 0);
+      this.body.add(this.nameplate);
+    }
+
+    if (cfg.mode === 'mii' && miiProto) {
+      this.activeMode = 'mii';
+      if (this.heroModel) this.heroModel.visible = false;
+      this.shellFur?.setQuality('eco_plus');
+      if (this.miiModel) {
+        this.body.remove(this.miiModel);
+        this.miiModel.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh) return;
+          const mats = Array.isArray(m.material) ? m.material : [m.material];
+          mats.forEach((mat) => {
+            if (mat && mat.name?.startsWith('Mii_Mat_')) mat.dispose();
+          });
+        });
+        this.miiModel = null;
+      }
+      const mii = buildMiiInstance(miiProto, cfg);
+      mii.scale.setScalar(1.1);
+      mii.position.y = 0.02;
+      let mArmL: THREE.Object3D | null = null;
+      let mArmR: THREE.Object3D | null = null;
+      let mLegL: THREE.Object3D | null = null;
+      let mLegR: THREE.Object3D | null = null;
+      let mTorso: THREE.Object3D | null = null;
+      mii.traverse((c) => {
+        if (c.name === 'Mii_Arm_L') mArmL = c;
+        if (c.name === 'Mii_Arm_R') mArmR = c;
+        if (c.name === 'Mii_Leg_L') mLegL = c;
+        if (c.name === 'Mii_Leg_R') mLegR = c;
+        if (c.name === 'Mii_Torso') mTorso = c;
+      });
+      this.miiModel = mii;
+      this.armL = mArmL;
+      this.armR = mArmR;
+      this.legL = mLegL;
+      this.legR = mLegR;
+      this.torso = mTorso;
+      this.placeholder.visible = false;
+      this.body.add(mii);
+      this.attachToolSocketTo(this.armL, -0.15, -0.44, -0.06);
+    } else {
+      this.activeMode = 'outa';
+      if (this.miiModel) {
+        this.miiModel.visible = false;
+        this.body.remove(this.miiModel);
+        this.miiModel = null;
+      }
+      if (this.heroModel) {
+        this.heroModel.visible = true;
+        this.placeholder.visible = false;
+      }
+      this.armL = this.outaParts.armL;
+      this.armR = this.outaParts.armR;
+      this.legL = this.outaParts.legL;
+      this.legR = this.outaParts.legR;
+      this.torso = this.outaParts.torso;
+      this.shellFur?.setQuality(quality);
+      this.attachToolSocketTo(this.armL, -0.18, -0.49, -0.10);
+    }
+  }
+
   public setQuality(quality: QualityId): void {
-    this.shellFur?.setQuality(quality);
+    this.shellFur?.setQuality(this.activeMode === 'outa' ? quality : 'eco_plus');
   }
 
   public updateShading(camera: THREE.Camera, furParams: ShellFurUpdateParams): void {
-    if (this.shellFur) {
+    if (this.activeMode === 'outa' && this.shellFur) {
       this.shellFur.update(furParams);
     }
-    if (this.sssBundles.length > 0) {
+    if (this.activeMode === 'outa' && this.sssBundles.length > 0) {
       // Transform world sunDir into view-space so fake SSS rim matches live time-of-day
       this.tmpNormalMat.getNormalMatrix(camera.matrixWorldInverse);
       this.tmpSunView.copy(furParams.sunDir).applyMatrix3(this.tmpNormalMat).normalize();
@@ -359,6 +465,10 @@ export class PlayerRig {
 
   public triggerSwing(): void {
     this.swingTimer = 0.34;
+  }
+
+  public isSwinging(): boolean {
+    return this.swingTimer > 0;
   }
 
   public animate(
@@ -461,6 +571,11 @@ export class PlayerController {
   private curShoulderX = 0;
   private curLookY = 1.75;
   private curFov = 58;
+  private voxelBlocks: VoxelBlockSystem | null = null;
+
+  public setVoxelBlocks(vb: VoxelBlockSystem | null): void {
+    this.voxelBlocks = vb;
+  }
 
   public markManualCamInput(elapsedNow: number): void {
     this.lastCamInputTime = elapsedNow;
@@ -485,6 +600,8 @@ export class PlayerController {
     this.rig.root.rotation.y = this.yaw;
 
     window.addEventListener('keydown', (e) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
       this.keys.add(e.code);
       if (e.code === 'Space') this.jumpQueued = true;
@@ -637,21 +754,28 @@ export class PlayerController {
       }
     }
 
+    if (this.voxelBlocks) {
+      const hit = this.voxelBlocks.resolveCollision(nx, nz, this.position.y, pRad);
+      nx = hit.x;
+      nz = hit.z;
+    }
+
     const ground = getWalkableHeight(nx, nz);
+    const blockTop = this.voxelBlocks ? this.voxelBlocks.getSupportHeight(nx, nz, this.position.y) : null;
     this.onBridge = ground.onBridge;
-    this.waterDepth = ground.waterDepth;
-    const swimLevel = ground.waterDepth > 1.15 ? ground.y + ground.waterDepth - 1.15 : null;
+    this.waterDepth = blockTop !== null && blockTop > ground.y + ground.waterDepth ? 0 : ground.waterDepth;
+    const swimLevel = this.waterDepth > 1.15 ? ground.y + ground.waterDepth - 1.15 : null;
     this.swimming = swimLevel !== null;
 
     if (this.jumpQueued && (this.onGround || this.swimming)) {
-      this.velocity.y = this.swimming ? 4.8 : 7.8;
+      this.velocity.y = this.swimming ? 5.0 : 8.4;
       this.onGround = false;
     }
     this.jumpQueued = false;
 
     this.velocity.y -= (this.swimming ? 8.0 : 20.0) * dt;
     let ny = this.position.y + this.velocity.y * dt;
-    const floorY = this.swimming ? swimLevel! : ground.y;
+    const floorY = this.swimming ? Math.max(swimLevel!, blockTop ?? -999) : Math.max(ground.y, blockTop ?? -999);
 
     if (ny <= floorY) {
       ny = floorY;

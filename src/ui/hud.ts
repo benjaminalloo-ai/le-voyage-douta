@@ -15,13 +15,20 @@ import { iconSvg } from '../core/icons';
 import { RESOURCES, type ResourceId } from '../core/craftingData';
 import type { PlayerController } from '../player/playerController';
 import { SPECIES_CATALOG, type ExplorationSystem } from '../gameplay/exploration';
+import { formatSaveDate, type SaveSlotSummary } from '../gameplay/saveManager';
 
 export type ContextActionKind = 'harvest' | 'attack' | 'crate' | 'fish' | 'bite';
 
 export interface HudCallbacks {
   onEnter: (enemyTribeCount: number) => void;
   onNewGame: (enemyTribeCount: number) => void;
+  onLoadSlot: (slotId: string) => void;
+  onDeleteSlot: (slotId: string) => void;
   onReturnToMenu: () => void;
+  onSaveAndQuit: () => void;
+  onOpenMii: () => void;
+  onOpenMp: () => void;
+  onToggleBlocks: () => void;
   onQualityChange: (q: QualityId) => void;
   onSeasonSelect: (s: SeasonId) => void;
   onWeatherSelect: (w: WeatherId) => void;
@@ -79,6 +86,11 @@ export class GameHUD {
   private newGameBtn!: HTMLButtonElement;
   private continueSubEl!: HTMLElement;
   private menuMuteBtn!: HTMLButtonElement;
+  private slotsWrapEl!: HTMLElement;
+  private slotsListEl!: HTMLElement;
+  private mpHudDotEl!: HTMLElement;
+  private blocksBtnEl!: HTMLButtonElement;
+  private heroPortraitImg!: HTMLImageElement;
   private hasSave = false;
   private hudWrap!: HTMLElement;
   private statusText!: HTMLElement;
@@ -237,7 +249,14 @@ export class GameHUD {
               </div>
             </div>
 
+            <div class="slots-wrap" id="start-slots-wrap" style="display:none">
+              <div class="start-label" style="margin-bottom:4px">Mes Parties en cours</div>
+              <div class="slots-list" id="start-slots-list"></div>
+            </div>
+
             <div class="start-footer">
+              <button type="button" class="start-util-btn mii-accent" id="menu-btn-mii">👤 Créer mon Mii</button>
+              <button type="button" class="start-util-btn mp-accent" id="menu-btn-mp">🌐 Multijoueur</button>
               <button type="button" class="start-util-btn" id="menu-btn-mute">🔊 Son actif</button>
               <button type="button" class="start-util-btn" id="menu-btn-controls">? Commandes</button>
             </div>
@@ -252,7 +271,8 @@ export class GameHUD {
                 <strong>Clavier & Souris</strong>
                 <ul>
                   <li><b>ZQSD / Flèches</b> : marcher (Shift : courir)</li>
-                  <li><b>E / F</b> : récolter, attaquer, pêcher, ouvrir caisse</li>
+                  <li><b>E / F</b> : récolter, attaquer, pêcher, poser bloc</li>
+                  <li><b>V</b> : Mode Blocs (construction type Minecraft)</li>
                   <li><b>B</b> : inventaire, outils, métiers & constructions</li>
                   <li><b>M</b> : agrandir la carte tactique</li>
                   <li><b>T / H / C</b> : outil / manger / caméra</li>
@@ -265,7 +285,7 @@ export class GameHUD {
                   <li><b>Pouce gauche</b> : joystick adaptatif (course &gt; 72 %)</li>
                   <li><b>Pouce droit</b> : orienter la caméra · double-tap recentre</li>
                   <li><b>Pincement 2 doigts</b> : zoom fluide</li>
-                  <li><b>Bouton contextuel</b> : récolte / attaque / pêche</li>
+                  <li><b>Bouton Blocs</b> : empiler remparts, verre, torches</li>
                 </ul>
               </div>
             </div>
@@ -283,8 +303,8 @@ export class GameHUD {
         <div class="top-hud">
           <div class="top-left-stack">
             <div class="hero-hud-card">
-              <div class="hero-portrait-wrap" title="Outa">
-                <img src="./icons/outa_portrait.png" alt="Outa" class="hero-portrait-img" />
+              <div class="hero-portrait-wrap" title="Outa" id="hero-portrait-wrap">
+                <img src="./icons/outa_portrait.png" alt="Outa" class="hero-portrait-img" id="hero-portrait-img" />
               </div>
               <div class="hero-bars-col">
                 <div class="wood-bar hp-wood-bar" id="hp-pill" title="Points de vie">
@@ -329,6 +349,16 @@ export class GameHUD {
           <div class="top-actions wood-actions">
             <button class="icon-btn wood-icon-btn" id="btn-craft" title="Inventaire, Outils & Atelier (B)" aria-label="Inventaire et Atelier">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+            </button>
+            <button class="icon-btn wood-icon-btn" id="btn-blocks" title="Mode Blocs Minecraft (V)" aria-label="Mode Blocs">
+              ${iconSvg('blocks', 22)}
+            </button>
+            <button class="icon-btn wood-icon-btn" id="btn-mii" title="Personnaliser Outa / Mii" aria-label="Atelier Mii">
+              ${iconSvg('mii', 22)}
+            </button>
+            <button class="icon-btn wood-icon-btn mp-btn-wrap" id="btn-mp" title="Multijoueur — Code d’invitation" aria-label="Multijoueur">
+              ${iconSvg('mp', 22)}
+              <span class="mp-hud-dot" id="mp-hud-dot"></span>
             </button>
             <button class="icon-btn wood-icon-btn" id="btn-map" title="Carte tactique (M)" aria-label="Carte tactique">
               ${iconSvg('map', 22)}
@@ -458,14 +488,17 @@ export class GameHUD {
             <div class="poi-list" id="poi-list"></div>
           </div>
 
-          <div class="drawer-section">
-            <button type="button" class="chip" id="btn-return-menu" style="width:100%;min-height:42px;font-weight:700">⌂ Menu démarrage</button>
+          <div class="drawer-section drawer-quit-row">
+            <button type="button" class="start-btn primary" id="btn-save-quit" style="min-height:44px;font-size:0.86rem;flex:1.4">
+              💾 Sauvegarder et quitter
+            </button>
+            <button type="button" class="chip" id="btn-return-menu" style="min-height:44px;font-weight:700;padding:0 12px">⌂ Menu</button>
           </div>
         </div>
 
         <div class="end-overlay" id="end-overlay"></div>
         <div class="rotate-hint">↻ Tournez votre téléphone en paysage pour un confort optimal</div>
-        <div class="hint-desktop">ZQSD : marcher · E : action · B : sac/outils · T : outil · H : manger · M : carte · C : caméra</div>
+        <div class="hint-desktop">ZQSD : marcher · E : action/poser · V : blocs · B : sac · T : outil · H : manger · M : carte · C : caméra</div>
         <div class="fps-badge" id="fps-badge" style="display:none">-- FPS</div>
       </div>
     `;
@@ -480,6 +513,11 @@ export class GameHUD {
     this.newGameBtn = this.root.querySelector('#new-game-btn')!;
     this.continueSubEl = this.root.querySelector('#continue-sub')!;
     this.menuMuteBtn = this.root.querySelector('#menu-btn-mute')!;
+    this.slotsWrapEl = this.root.querySelector('#start-slots-wrap')!;
+    this.slotsListEl = this.root.querySelector('#start-slots-list')!;
+    this.mpHudDotEl = this.root.querySelector('#mp-hud-dot')!;
+    this.blocksBtnEl = this.root.querySelector('#btn-blocks')!;
+    this.heroPortraitImg = this.root.querySelector('#hero-portrait-img')!;
     this.hudWrap = this.root.querySelector('#hud-wrap')!;
     this.statusText = this.root.querySelector('#status-text')!;
     this.hpFillEl = this.root.querySelector('#hp-bar-fill')!;
@@ -568,6 +606,19 @@ export class GameHUD {
       this.haptic(14);
       this.hideStartMenu();
       this.cb.onNewGame(this.selectedEnemyCount);
+    });
+    this.root.querySelector('#menu-btn-mii')!.addEventListener('click', () => {
+      this.haptic(8);
+      this.cb.onOpenMii();
+    });
+    this.root.querySelector('#menu-btn-mp')!.addEventListener('click', () => {
+      this.haptic(8);
+      this.cb.onOpenMp();
+    });
+    this.root.querySelector('#btn-save-quit')!.addEventListener('click', () => {
+      this.haptic(12);
+      this.drawerEl.classList.remove('open');
+      this.cb.onSaveAndQuit();
     });
     this.root.querySelector('#btn-return-menu')!.addEventListener('click', () => {
       this.haptic(10);
@@ -957,7 +1008,7 @@ export class GameHUD {
     camZone.addEventListener('touchcancel', endCam);
 
     const onDown = (e: MouseEvent) => {
-      if ((e.target as HTMLElement).closest('.drawer, .craft-drawer, .crate-modal, .end-overlay, .gta-minimap, .hotbar, .placement-bar, .cam-bar, .top-actions, button, input')) return;
+      if ((e.target as HTMLElement).closest('.drawer, .craft-drawer, .crate-modal, .mii-modal, .mp-modal, .voxel-bar, .end-overlay, .gta-minimap, .hotbar, .placement-bar, .cam-bar, .top-actions, button, input')) return;
       this.mouseDrag = true;
       this.camLast = { x: e.clientX, y: e.clientY };
     };
@@ -980,7 +1031,7 @@ export class GameHUD {
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
     window.addEventListener('wheel', (e) => {
-      if ((e.target as HTMLElement).closest('.drawer, .craft-drawer, .crate-modal')) return;
+      if ((e.target as HTMLElement).closest('.drawer, .craft-drawer, .crate-modal, .mii-modal, .mp-modal, .voxel-bar')) return;
       this.player.zoomBy(e.deltaY * 0.015);
     }, { passive: true });
   }
@@ -1003,7 +1054,7 @@ export class GameHUD {
     this.hasSave = Boolean(summary);
     if (summary) {
       this.enterBtn.querySelector('span')!.textContent = '▶ Continuer';
-      this.continueSubEl.textContent = `Nv.${summary.level} · ${summary.buildings} bât. · ${summary.discovered} lieux`;
+      this.continueSubEl.textContent = `Nv.${summary.level} · ${summary.buildings} bât. · ${summary.discovered} ${summary.discovered > 1 ? 'lieux' : 'lieu'}`;
       this.newGameBtn.style.display = 'flex';
     } else {
       this.enterBtn.querySelector('span')!.textContent = '▶ Jouer';
@@ -1012,12 +1063,74 @@ export class GameHUD {
     }
   }
 
+  public setSlotsList(slots: SaveSlotSummary[], activeSlotId?: string | null): void {
+    if (!slots || slots.length === 0) {
+      this.slotsWrapEl.style.display = 'none';
+      this.slotsListEl.innerHTML = '';
+      return;
+    }
+    this.slotsWrapEl.style.display = 'block';
+    this.slotsListEl.innerHTML = '';
+    for (const s of slots) {
+      const card = document.createElement('div');
+      card.className = `slot-card${s.id === activeSlotId ? ' active' : ''}`;
+      const badge = s.heroMode === 'mii' ? 'Mii' : 'Outa';
+      const dateStr = formatSaveDate(s.updatedAt);
+      card.innerHTML = `
+        <div class="slot-info">
+          <strong>${s.heroName.replace(/</g, '&lt;')} <span class="slot-badge ${s.heroMode}">${badge}</span></strong>
+          <small>Nv.${s.level} · ${s.buildingsCount} bât. · ${s.blocksCount} ${s.blocksCount > 1 ? 'blocs' : 'bloc'} · ${dateStr}</small>
+        </div>
+        <div class="slot-btns">
+          <button type="button" class="slot-play" title="Reprendre">▶</button>
+          <button type="button" class="slot-del" title="Supprimer">✕</button>
+        </div>
+      `;
+      card.querySelector('.slot-play')!.addEventListener('click', () => {
+        this.haptic(12);
+        this.hideStartMenu();
+        this.cb.onLoadSlot(s.id);
+      });
+      card.querySelector('.slot-del')!.addEventListener('click', () => {
+        this.haptic(10);
+        this.cb.onDeleteSlot(s.id);
+      });
+      this.slotsListEl.appendChild(card);
+    }
+  }
+
+  public setMpBadge(online: boolean, peerCount: number): void {
+    this.mpHudDotEl.className = `mp-hud-dot${peerCount > 1 ? ' connected' : online ? ' waiting' : ''}`;
+    const btn = this.root.querySelector('#btn-mp') as HTMLElement | null;
+    if (btn) {
+      btn.title = peerCount > 1 ? `Multijoueur (${peerCount} joueurs)` : online ? 'Multijoueur — en attente d’un ami' : 'Multijoueur — Code d’invitation';
+    }
+  }
+
+  public setBlocksActive(active: boolean): void {
+    this.blocksBtnEl.classList.toggle('active', active);
+  }
+
+  public setHeroPortrait(portraitUrl: string | null, heroName: string): void {
+    if (this.heroPortraitImg) {
+      this.heroPortraitImg.src = portraitUrl || './icons/outa_portrait.png';
+      this.heroPortraitImg.alt = heroName || 'Outa';
+    }
+    const wrap = this.root.querySelector('#hero-portrait-wrap');
+    if (wrap) wrap.setAttribute('title', heroName || 'Outa');
+  }
+
   public isMenuOpen(): boolean {
     return !this.loadingEl.classList.contains('hidden');
   }
 
-  public openStartMenu(summary?: { level: number; buildings: number; discovered: number } | null): void {
+  public openStartMenu(
+    summary?: { level: number; buildings: number; discovered: number } | null,
+    slots?: SaveSlotSummary[],
+    activeSlotId?: string | null
+  ): void {
     if (summary !== undefined) this.setSaveSummary(summary);
+    if (slots !== undefined) this.setSlotsList(slots, activeSlotId);
     this.loadingEl.classList.remove('hidden');
     this.loadingEl.classList.add('ready');
     this.loadingPanelEl.style.display = 'none';

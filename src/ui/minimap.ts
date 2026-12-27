@@ -116,7 +116,8 @@ export class GtaMinimap {
     buildings: PlacedBuildingRecord[],
     villagers: VillagerEntity[],
     animals: AnimalEntity[],
-    enemyTribes: EnemyTribe[]
+    enemyTribes: EnemyTribe[],
+    remotePeers?: { x: number; z: number; name: string }[]
   ): void {
     const w = this.canvas.width;
     const h = this.canvas.height;
@@ -197,6 +198,27 @@ export class GtaMinimap {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+    }
+
+    // Remote multiplayer friends (glowing cyan markers)
+    if (remotePeers && remotePeers.length > 0) {
+      for (const rp of remotePeers) {
+        let [rx, rz] = toMap(rp.x, rp.z);
+        const dx = rx - w / 2;
+        const dy = rz - h / 2;
+        const dist = Math.hypot(dx, dy);
+        if (dist > maxR) {
+          rx = w / 2 + (dx / dist) * maxR;
+          rz = h / 2 + (dy / dist) * maxR;
+        }
+        ctx.fillStyle = '#42e8ff';
+        ctx.strokeStyle = '#0f2d38';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(rx, rz, 6.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
     }
 
     // Crisp sky-blue player arrow centered facing yaw (exact match to target image!)

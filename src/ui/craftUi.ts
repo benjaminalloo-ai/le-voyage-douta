@@ -16,6 +16,7 @@ import {
 } from '../core/craftingData';
 import { iconSvg } from '../core/icons';
 import type { CraftingSystem, PlacedBuildingRecord } from '../gameplay/craftingSystem';
+import { BLOCK_DEFS } from '../world/voxelBlocks';
 
 export type CraftTab = 'tools' | 'recipes' | 'trades' | 'village';
 
@@ -40,6 +41,12 @@ export interface CraftUiCallbacks {
   onTeleportBuilding: (b: PlacedBuildingRecord) => void;
   onDemolishBuilding: (b: PlacedBuildingRecord) => void;
   getFriendlyVillagerCount: () => number;
+  onSelectBlock?: (blockId: string) => void;
+  onPlaceBlock?: () => void;
+  onBreakBlock?: () => void;
+  onRotateBlock?: () => void;
+  onStepBlockHeight?: (delta: number) => void;
+  onCloseBlockMode?: () => void;
 }
 
 /**
@@ -57,6 +64,10 @@ export class CraftUI {
   private crateModalEl: HTMLElement;
   private crateTitleEl: HTMLElement;
   private crateBodyEl: HTMLElement;
+  private voxelBarEl: HTMLElement;
+  private voxelBreakBtn: HTMLButtonElement;
+  private voxelHeightLbl: HTMLElement;
+  private voxelPlaceBtn: HTMLButtonElement;
   private activeCrateUid: string | null = null;
   private tab: CraftTab = 'recipes';
   private tradeFilter: TradeId | 'all' = 'all';
@@ -143,7 +154,46 @@ export class CraftUI {
     this.confirmBtn.addEventListener('click', () => this.cb.onConfirmPlace());
     this.placementBar.querySelector('#place-cancel')!.addEventListener('click', () => this.cb.onCancelPlace());
 
-    // 4. Compact elixir speed boost badge under camera bar when active
+    // 4. Floating Minecraft-style Voxel Block Builder Hotbar
+    this.voxelBarEl = document.createElement('div');
+    this.voxelBarEl.className = 'voxel-bar';
+    this.voxelBarEl.id = 'voxel-bar';
+    const swatchHtml = BLOCK_DEFS.map((b) => {
+      const costStr = Object.entries(b.cost)
+        .map(([k, amt]) => `${amt} ${RESOURCES[k as ResourceId].shortName}`)
+        .join(', ');
+      return `<button type="button" class="vx-chip" data-vx="${b.id}" title="${b.name} (${costStr})">
+        <span class="vx-swatch" style="background:${b.color}"></span>
+        <span class="vx-name">${b.shortName}</span>
+      </button>`;
+    }).join('');
+    this.voxelBarEl.innerHTML = `
+      <div class="vx-swatches">${swatchHtml}</div>
+      <div class="vx-actions">
+        <button type="button" class="vx-btn" id="vx-h-down" title="Descendre niveau ([)">−</button>
+        <span class="vx-height" id="vx-height">Auto</span>
+        <button type="button" class="vx-btn" id="vx-h-up" title="Monter niveau (])">+</button>
+        <button type="button" class="vx-btn" id="vx-rot" title="Pivoter bloc (R)">⟳</button>
+        <button type="button" class="vx-btn place" id="vx-place" title="Poser bloc (E)">Poser</button>
+        <button type="button" class="vx-btn break" id="vx-break" title="Casser bloc (X)">Casser</button>
+        <button type="button" class="vx-btn close" id="vx-close" title="Fermer (V)">✕</button>
+      </div>
+    `;
+    container.appendChild(this.voxelBarEl);
+    this.voxelBreakBtn = this.voxelBarEl.querySelector('#vx-break')!;
+    this.voxelPlaceBtn = this.voxelBarEl.querySelector('#vx-place')!;
+    this.voxelHeightLbl = this.voxelBarEl.querySelector('#vx-height')!;
+    this.voxelBarEl.querySelectorAll('[data-vx]').forEach((btn) => {
+      btn.addEventListener('click', () => this.cb.onSelectBlock?.((btn as HTMLElement).dataset.vx!));
+    });
+    this.voxelBarEl.querySelector('#vx-h-down')!.addEventListener('click', () => this.cb.onStepBlockHeight?.(-1));
+    this.voxelBarEl.querySelector('#vx-h-up')!.addEventListener('click', () => this.cb.onStepBlockHeight?.(1));
+    this.voxelBarEl.querySelector('#vx-rot')!.addEventListener('click', () => this.cb.onRotateBlock?.());
+    this.voxelPlaceBtn.addEventListener('click', () => this.cb.onPlaceBlock?.());
+    this.voxelBreakBtn.addEventListener('click', () => this.cb.onBreakBlock?.());
+    this.voxelBarEl.querySelector('#vx-close')!.addEventListener('click', () => this.cb.onCloseBlockMode?.());
+
+    // 5. Compact elixir speed boost badge under camera bar when active
     this.buffPillEl = document.createElement('div');
     this.buffPillEl.className = 'buff-pill';
     this.buffPillEl.style.display = 'none';
@@ -212,6 +262,23 @@ export class CraftUI {
     this.placeNameEl.textContent = canPlace ? activeName : `${activeName} — terrain bloqué`;
     this.confirmBtn.disabled = !canPlace;
     this.confirmBtn.classList.toggle('blocked', !canPlace);
+  }
+
+  public updateBlockBar(
+    active: boolean,
+    selectedId: string,
+    heightOffset: number,
+    canBreak: boolean,
+    canAfford: boolean
+  ): void {
+    this.voxelBarEl.classList.toggle('show', active);
+    if (!active) return;
+    this.voxelHeightLbl.textContent = heightOffset === 0 ? 'Auto' : `${heightOffset > 0 ? '+' : ''}${heightOffset}`;
+    this.voxelBreakBtn.disabled = !canBreak;
+    this.voxelPlaceBtn.disabled = !canAfford;
+    this.voxelBarEl.querySelectorAll('[data-vx]').forEach((b) => {
+      b.classList.toggle('active', (b as HTMLElement).dataset.vx === selectedId);
+    });
   }
 
   public updateBuffPill(secondsLeft: number): void {

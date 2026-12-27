@@ -46,7 +46,7 @@ export interface HarvestEventResult {
 
 interface SavedCraftState {
   inventory: Partial<Record<ResourceId, number>>;
-  trades: Record<TradeId, TradeProgress>;
+  trades: Partial<Record<TradeId, TradeProgress>>;
   activeSpecialty: TradeId;
   buildings: PlacedBuildingRecord[];
   tools: ToolInstance[];
@@ -59,8 +59,8 @@ interface SavedCraftState {
 
 export class CraftingSystem {
   public inventory: Record<ResourceId, number> = {
-    wood: 8,
-    stone: 6,
+    wood: 10,
+    stone: 8,
     flint: 4,
     plant: 6,
     berry: 4,
@@ -69,8 +69,9 @@ export class CraftingSystem {
     meat: 1,
     fish: 0,
     leather: 1,
-    plank: 3,
-    cut_stone: 0,
+    wool: 0,
+    plank: 4,
+    cut_stone: 2,
     rope: 2,
   };
 
@@ -80,6 +81,8 @@ export class CraftingSystem {
     herbalist: { level: 1, xp: 0 },
     carpenter: { level: 1, xp: 0 },
     architect: { level: 1, xp: 0 },
+    builder: { level: 1, xp: 0 },
+    engineer: { level: 1, xp: 0 },
   };
 
   public tools: ToolInstance[] = [];
@@ -93,10 +96,11 @@ export class CraftingSystem {
   public activeSpecialty: TradeId = 'lumberjack';
   public buildings: PlacedBuildingRecord[] = [];
   public speedBoostTimer = 0;
+  public onAutoSave: (() => void) | null = null;
 
   constructor() {
     this.load();
-    // Ensure Outa always starts with his signature Flint Spear & a Wooden Stick if brand new save!
+    // Ensure hero always starts with Flint Spear & Wooden Stick if brand new save!
     if (this.tools.length === 0) {
       const spear = this.createToolInstance('tool_spear');
       this.tools.push(spear);
@@ -416,14 +420,81 @@ export class CraftingSystem {
     }
   }
 
+  public canSpendCost(cost: Partial<Record<ResourceId, number>>): boolean {
+    for (const [k, amt] of Object.entries(cost)) {
+      if ((this.inventory[k as ResourceId] || 0) < (amt || 0)) return false;
+    }
+    return true;
+  }
+
+  public spendCost(cost: Partial<Record<ResourceId, number>>): void {
+    for (const [k, amt] of Object.entries(cost)) {
+      const id = k as ResourceId;
+      this.inventory[id] = Math.max(0, (this.inventory[id] || 0) - (amt || 0));
+    }
+    this.save();
+  }
+
+  public refundCost(cost: Partial<Record<ResourceId, number>>): void {
+    for (const [k, amt] of Object.entries(cost)) {
+      const id = k as ResourceId;
+      this.inventory[id] = (this.inventory[id] || 0) + (amt || 0);
+    }
+    this.save();
+  }
+
+  public exportSnapshot() {
+    return {
+      inventory: { ...this.inventory },
+      trades: JSON.parse(JSON.stringify(this.trades)) as Record<TradeId, TradeProgress>,
+      activeSpecialty: this.activeSpecialty,
+      buildings: [...this.buildings],
+      tools: JSON.parse(JSON.stringify(this.tools)) as ToolInstance[],
+      equippedToolUid: this.equippedToolUid,
+      crates: JSON.parse(JSON.stringify(this.crates)) as Record<string, Partial<Record<ResourceId, number>>>,
+      playerLevel: this.playerLevel,
+      playerXp: this.playerXp,
+      hp: this.hp,
+    };
+  }
+
+  public importSnapshot(parsed: Partial<SavedCraftState>): void {
+    this.resetForNewGame();
+    if (parsed.inventory) {
+      for (const k of Object.keys(this.inventory) as ResourceId[]) {
+        if (typeof parsed.inventory[k] === 'number') this.inventory[k] = parsed.inventory[k]!;
+      }
+    }
+    if (parsed.trades) {
+      for (const t of TRADES) {
+        const p = parsed.trades[t.id];
+        if (p && typeof p.level === 'number' && typeof p.xp === 'number') {
+          this.trades[t.id] = { level: Math.max(1, p.level), xp: Math.max(0, p.xp) };
+        }
+      }
+    }
+    if (parsed.activeSpecialty && TRADE_MAP[parsed.activeSpecialty]) this.activeSpecialty = parsed.activeSpecialty;
+    if (Array.isArray(parsed.buildings)) this.buildings = parsed.buildings.filter((b) => RECIPE_MAP[b.recipeId]);
+    if (Array.isArray(parsed.tools) && parsed.tools.length > 0) {
+      this.tools = parsed.tools.filter((t) => TOOL_MAP[t.toolId]);
+    }
+    if (typeof parsed.equippedToolUid === 'string') this.equippedToolUid = parsed.equippedToolUid;
+    if (parsed.crates && typeof parsed.crates === 'object') this.crates = parsed.crates;
+    if (typeof parsed.playerLevel === 'number') this.playerLevel = Math.max(1, parsed.playerLevel);
+    if (typeof parsed.playerXp === 'number') this.playerXp = Math.max(0, parsed.playerXp);
+    if (typeof parsed.hp === 'number') this.hp = Math.max(10, Math.min(this.maxHp, parsed.hp));
+    this.save();
+  }
+
   public resetForNewGame(): void {
     this.inventory = {
-      wood: 8, stone: 6, flint: 4, plant: 6, berry: 4, mushroom: 2,
-      crystal: 1, meat: 1, fish: 0, leather: 1, plank: 3, cut_stone: 0, rope: 2,
+      wood: 10, stone: 8, flint: 4, plant: 6, berry: 4, mushroom: 2,
+      crystal: 1, meat: 1, fish: 0, leather: 1, wool: 0, plank: 4, cut_stone: 2, rope: 2,
     };
     this.trades = {
       lumberjack: { level: 1, xp: 0 }, stonemason: { level: 1, xp: 0 },
       herbalist: { level: 1, xp: 0 }, carpenter: { level: 1, xp: 0 }, architect: { level: 1, xp: 0 },
+      builder: { level: 1, xp: 0 }, engineer: { level: 1, xp: 0 },
     };
     this.buildings = [];
     this.crates = {};
@@ -452,6 +523,7 @@ export class CraftingSystem {
         hp: this.hp,
       };
       localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+      this.onAutoSave?.();
     } catch {
       // Ignore
     }

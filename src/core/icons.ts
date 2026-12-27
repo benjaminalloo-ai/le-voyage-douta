@@ -33,6 +33,11 @@ const SVG_PATHS: Record<string, string> = {
   trophy: `<path d="M7 4h10v6a5 5 0 0 1-10 0V4z" fill="#f6c758" stroke="#8f6314" stroke-width="1.4"/><path d="M12 15v4M8 20h8M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3" fill="none" stroke="#f6c758" stroke-width="1.6" stroke-linecap="round"/>`,
   sword: `<path d="M5 19l4-4M19 5l-9 9M14 4l6 6M7 13l4 4" fill="none" stroke="#f6f1e4" stroke-width="2.2" stroke-linecap="round"/>`,
   map: `<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9 4v14M15 6v14" stroke="currentColor" stroke-width="1.8"/>`,
+  wool: `<circle cx="9" cy="12" r="4.5" fill="#f3efe6" stroke="#8a8275" stroke-width="1.3"/><circle cx="15" cy="12" r="4.5" fill="#f7f4ed" stroke="#8a8275" stroke-width="1.3"/><circle cx="12" cy="9" r="4.4" fill="#fffdf8" stroke="#8a8275" stroke-width="1.3"/><circle cx="12" cy="15" r="4.2" fill="#ece6da" stroke="#8a8275" stroke-width="1.3"/>`,
+  blocks: `<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" fill="#c98e53" stroke="#533317" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" fill="none" stroke="#533317" stroke-width="1.4"/>`,
+  mii: `<circle cx="12" cy="8.5" r="4.2" fill="#f4cbb0" stroke="#4f3322" stroke-width="1.4"/><circle cx="10.4" cy="8" r="0.8" fill="#1b1411"/><circle cx="13.6" cy="8" r="0.8" fill="#1b1411"/><path d="M10.2 10.2c.6.8 3 .8 3.6 0" stroke="#9e3232" stroke-width="1.2" fill="none" stroke-linecap="round"/><path d="M6 20c0-3.5 2.7-6 6-6s6 2.5 6 6z" fill="#2e9c78" stroke="#164f3c" stroke-width="1.4"/>`,
+  mp: `<circle cx="9" cy="8" r="3" fill="#8ef4ff" stroke="#184e59" stroke-width="1.3"/><circle cx="16" cy="9" r="2.6" fill="#f4c668" stroke="#593f14" stroke-width="1.3"/><path d="M3.5 19c0-2.8 2.5-5 5.5-5s5.5 2.2 5.5 5z" fill="#8ef4ff" stroke="#184e59" stroke-width="1.3"/><path d="M14 19c.2-2.2 1.8-4 4-4s3 1.8 3 4z" fill="#f4c668" stroke="#593f14" stroke-width="1.3"/>`,
+  save: `<path d="M5 3h11l3 3v15H5V3z" fill="#e5d6b5" stroke="#5c4620" stroke-width="1.5" stroke-linejoin="round"/><rect x="8" y="3" width="6" height="5" fill="#9eaab2" stroke="#5c4620" stroke-width="1.2"/><rect x="8" y="13" width="8" height="6" fill="#fffaf0" stroke="#5c4620" stroke-width="1.2"/>`,
 };
 
 export function iconSvg(id: string, size = 24): string {

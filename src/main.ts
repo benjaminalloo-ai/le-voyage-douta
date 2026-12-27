@@ -25,10 +25,23 @@ import { SoundEngine } from './gameplay/audio';
 import { ExplorationSystem } from './gameplay/exploration';
 import { CraftingSystem, type PlacedBuildingRecord } from './gameplay/craftingSystem';
 import { FishingSystem } from './gameplay/fishing';
-import { TribeAndWildlifeSystem, type TargetableInfo } from './gameplay/tribeAndWildlife';
+import { TribeAndWildlifeSystem, type AnimalKind, type TargetableInfo } from './gameplay/tribeAndWildlife';
 import { GameHUD } from './ui/hud';
 import { CraftUI } from './ui/craftUi';
 import { GtaMinimap } from './ui/minimap';
+import { MiiCreatorModal } from './ui/miiCreator';
+import { MpModal } from './ui/mpModal';
+import { DEFAULT_OUTA_CONFIG, type MiiConfig } from './player/miiSystem';
+import {
+  createSlotId,
+  deleteSaveSlot,
+  listSaveSlots,
+  loadSaveSlot,
+  writeSaveSlot,
+  type FullGameSave,
+} from './gameplay/saveManager';
+import { MultiplayerManager } from './multiplayer/mpManager';
+import { BLOCK_DEF_MAP, VoxelBlockSystem } from './world/voxelBlocks';
 
 const SEASON_ORDER: SeasonId[] = ['spring', 'summer', 'autumn', 'winter'];
 const PREFS_KEY = 'le-voyage-douta-mobile-prefs-v1';
@@ -228,6 +241,8 @@ async function bootstrap() {
   const crafting = new CraftingSystem();
   const fishing = new FishingSystem(scene);
   const tribes = new TribeAndWildlifeSystem(scene);
+  const voxelBlocks = new VoxelBlockSystem(scene);
+  tribes.setVoxelBlocks(voxelBlocks);
 
   const placement = new BuildPlacementManager((key) => assets.getModelParts(key), assets.colliders);
   scene.add(placement.group);
@@ -242,6 +257,7 @@ async function bootstrap() {
     }
   );
   player.autoCameraFollow = state.autoCameraFollow;
+  player.setVoxelBlocks(voxelBlocks);
   scene.add(player.rig.root);
 
   let elapsed = 0;
@@ -255,14 +271,73 @@ async function bootstrap() {
   let healAccum = 0;
   let heroLoaded = false;
 
+  // V9: Mii Avatar, Multi-Slot Saves, Multiplayer & Minecraft Voxel State
+  let heroOutaProto: THREE.Object3D | null = null;
+  let miiProto: THREE.Object3D | null = null;
+  let activeMiiConfig: MiiConfig = { ...DEFAULT_OUTA_CONFIG };
+  let activePortraitUrl: string | null = null;
+  let activeSlotId: string | null = null;
+  let activeSlotName = 'Partie principale';
+  let loadingSlot = false;
+  let saveTimer: number | null = null;
+
   const getSaveSummary = () => {
-    const hasProgress = crafting.buildings.length > 0 || crafting.playerLevel > 1 || exploration.discovered.size > 1;
+    const slots = listSaveSlots();
+    if (slots.length > 0) {
+      const s = slots[0];
+      return { level: s.level, buildings: s.buildingsCount, discovered: s.discoveredCount };
+    }
+    const hasProgress = crafting.buildings.length > 0 || crafting.playerLevel > 1 || exploration.discovered.size > 1 || voxelBlocks.blocks.length > 0;
     if (!hasProgress) return null;
     return {
       level: crafting.playerLevel,
       buildings: crafting.buildings.length,
       discovered: exploration.discovered.size,
     };
+  };
+
+  const saveActiveSlot = (): void => {
+    if (loadingSlot) return;
+    if (!activeSlotId) activeSlotId = createSlotId();
+    const save: FullGameSave = {
+      id: activeSlotId,
+      slotName: activeSlotName,
+      updatedAt: Date.now(),
+      miiConfig: { ...activeMiiConfig },
+      playerPos: { x: player.position.x, z: player.position.z, yaw: player.yaw },
+      world: {
+        timeOfDay: state.timeOfDay,
+        season: state.season,
+        weather: state.weather,
+        enemyTribes: tribes.totalEnemyTribes || hud.getSelectedEnemyCount(),
+      },
+      craft: {
+        ...crafting.exportSnapshot(),
+        blocks: [...voxelBlocks.blocks],
+      },
+      exploration: exploration.exportData(),
+    };
+    writeSaveSlot(save);
+    hud.setSlotsList(listSaveSlots(), activeSlotId);
+  };
+
+  const scheduleAutoSave = (): void => {
+    if (isMenuActive || loadingSlot || !activeSlotId) return;
+    if (saveTimer !== null) window.clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(() => {
+      saveTimer = null;
+      saveActiveSlot();
+    }, 450);
+  };
+  crafting.onAutoSave = () => scheduleAutoSave();
+
+  const applyHeroConfig = (cfg: MiiConfig, portraitUrl?: string | null) => {
+    activeMiiConfig = { ...cfg };
+    if (portraitUrl !== undefined) activePortraitUrl = portraitUrl;
+    if (cfg.mode === 'outa') activePortraitUrl = null;
+    player.rig.setHeroConfig(activeMiiConfig, miiProto, state.quality);
+    hud.setHeroPortrait(activePortraitUrl, activeMiiConfig.name || 'Outa');
+    if (activeSlotId && !loadingSlot) saveActiveSlot();
   };
 
   const syncHeldTool = () => {
@@ -349,8 +424,71 @@ async function bootstrap() {
     }
   };
 
+  const toggleBlockMode = (force?: boolean) => {
+    const next = force !== undefined ? force : !voxelBlocks.buildMode;
+    voxelBlocks.buildMode = next;
+    hud.setBlocksActive(next);
+    if (next) {
+      placement.cancelPlacement();
+      craftUi.close();
+      craftUi.closeCrate();
+      fishing.cancel();
+    }
+  };
+
+  const placeVoxelBlock = (): boolean => {
+    const def = BLOCK_DEF_MAP[voxelBlocks.selectedBlockId];
+    if (!def) return false;
+    if (!crafting.canSpendCost(def.cost)) {
+      hud.showToast('Matériaux insuffisants', def.name, 'Récoltez davantage de ressources', 2.0);
+      return false;
+    }
+    const { x: gx, y: gy, z: gz } = voxelBlocks.ghostGrid;
+    const rotY = voxelBlocks.rotStep * (Math.PI / 2);
+    const rec = voxelBlocks.placeBlock(def.id, gx, gy, gz, rotY);
+    if (!rec) {
+      hud.showToast('Emplacement occupé', def.shortName, 'Changez de case ou montez d’un niveau (+)', 1.8);
+      return false;
+    }
+    crafting.spendCost(def.cost);
+    const tLvl = crafting.gainXp(def.trade, def.xpGain);
+    const pLvl = crafting.gainPlayerXp(8);
+    sound.playBuild();
+    assets.burst(voxelBlocks.gridToWorldCenter(gx, gy, gz), def.color, 10);
+    mp.broadcast({ type: 'block_place', block: rec });
+    scheduleAutoSave();
+    if (pLvl) notifyPlayerLevelUp(crafting.playerLevel);
+    else if (tLvl.leveledUp) {
+      sound.playLevelUp();
+      hud.showToast('Métier monté !', `${TRADE_MAP[def.trade].name} Nv.${tLvl.newLevel}`, def.name, 2.8);
+    }
+    if (craftUi.isOpen()) craftUi.render();
+    return true;
+  };
+
+  const breakVoxelBlock = (): boolean => {
+    const bid = voxelBlocks.targetBreakId;
+    if (!bid) return false;
+    const removed = voxelBlocks.removeBlock(bid);
+    if (!removed) return false;
+    const def = BLOCK_DEF_MAP[removed.blockId];
+    if (def) {
+      crafting.refundCost(def.cost);
+      assets.burst(voxelBlocks.gridToWorldCenter(removed.gx, removed.gy, removed.gz), def.color, 12);
+    }
+    sound.playHarvest('stone');
+    mp.broadcast({ type: 'block_break', blockId: removed.id });
+    scheduleAutoSave();
+    if (craftUi.isOpen()) craftUi.render();
+    return true;
+  };
+
   const performContextAction = () => {
     if (placement.activeRecipe) return;
+    if (voxelBlocks.buildMode) {
+      placeVoxelBlock();
+      return;
+    }
 
     // 1. Active Fishing bobber reel!
     if (fishing.phase !== 'idle') {
@@ -385,21 +523,38 @@ async function bootstrap() {
       const wear = crafting.getEquippedTool() ? crafting.useEquippedTool(1) : {};
       syncHeldTool();
       sound.playHarvest('stone');
+      const ANIMAL_LOOT: Record<AnimalKind, { label: string; meat: number; leather: number; wool?: number; flint?: number; crystal?: number; xp: number }> = {
+        rabbit: { label: 'Lapin chassé !', meat: 1, leather: 1, xp: 20 },
+        boar: { label: 'Sanglier chassé !', meat: 2, leather: 2, xp: 36 },
+        deer: { label: 'Cerf chassé !', meat: 2, leather: 2, xp: 32 },
+        fox: { label: 'Renard chassé !', meat: 1, leather: 2, xp: 28 },
+        sheep: { label: 'Mouton tondu !', meat: 1, leather: 0, wool: 2, xp: 24 },
+        wolf: { label: 'Loup gris vaincu !', meat: 2, leather: 2, flint: 1, xp: 48 },
+        bear: { label: 'Ours brun terrassé !', meat: 3, leather: 2, crystal: 1, xp: 95 },
+      };
       tribes.attackTarget(currentTarget, dmg, player.position.x, player.position.z, {
         onHitFx: (hx, hy, hz, col) => assets.burst(new THREE.Vector3(hx, hy, hz), col, 14),
         onKillAnimal: (kind) => {
-          const meatQty = kind === 'boar' ? 2 : 1;
-          const leatherQty = kind === 'boar' ? 2 : 1;
-          crafting.addResource('meat', meatQty);
-          crafting.addResource('leather', leatherQty);
-          const pLvl = crafting.gainPlayerXp(kind === 'boar' ? 36 : 20);
+          const loot = ANIMAL_LOOT[kind];
+          if (loot.meat) crafting.addResource('meat', loot.meat);
+          if (loot.leather) crafting.addResource('leather', loot.leather);
+          if (loot.wool) crafting.addResource('wool', loot.wool);
+          if (loot.flint) crafting.addResource('flint', loot.flint);
+          if (loot.crystal) crafting.addResource('crystal', loot.crystal);
+          const pLvl = crafting.gainPlayerXp(loot.xp);
           if (pLvl) notifyPlayerLevelUp(crafting.playerLevel);
           else {
+            const parts: string[] = [];
+            if (loot.meat) parts.push(`+${loot.meat} Viande`);
+            if (loot.leather) parts.push(`+${loot.leather} Cuir`);
+            if (loot.wool) parts.push(`+${loot.wool} Laine`);
+            if (loot.flint) parts.push(`+${loot.flint} Silex`);
+            if (loot.crystal) parts.push(`+${loot.crystal} Cristal`);
             hud.showToast(
-              kind === 'boar' ? 'Sanglier chassé !' : 'Lapin chassé !',
-              `+${meatQty} Viande · +${leatherQty} Cuir`,
+              loot.label,
+              parts.join(' · '),
               wear.brokeName ? `${wear.brokeName} s’est brisée` : 'Idéal pour soigner ou bâtir',
-              2.6
+              2.8
             );
           }
           if (craftUi.isOpen()) craftUi.render();
@@ -408,10 +563,11 @@ async function bootstrap() {
           crafting.addResource('flint', 1);
           crafting.addResource('wood', 2);
           crafting.addResource('meat', 1);
-          const pLvl = crafting.gainPlayerXp(42);
+          crafting.addResource('rope', 1);
+          const pLvl = crafting.gainPlayerXp(55);
           sound.playDiscoverChime();
           if (pLvl) notifyPlayerLevelUp(crafting.playerLevel);
-          else hud.showToast('Guerrier vaincu !', '+2 Bois · +1 Silex · +1 Viande', 'Poursuivez vers le totem rival', 2.6);
+          else hud.showToast('Guerrier vaincu !', '+2 Bois · +1 Silex · +1 Corde · +1 Viande', 'Poursuivez vers le totem rival', 2.8);
           if (craftUi.isOpen()) craftUi.render();
         },
         onDestroyHq: (tribe) => {
@@ -488,35 +644,107 @@ async function bootstrap() {
     assets.setHighlightedNode(null, elapsed);
   };
 
+  const applyLoadedSlot = (save: FullGameSave) => {
+    loadingSlot = true;
+    activeSlotId = save.id;
+    activeSlotName = save.slotName || 'Partie';
+    for (const b of [...crafting.buildings]) placement.remove(b.uid);
+    voxelBlocks.clearAll();
+    crafting.importSnapshot(save.craft);
+    exploration.importData(save.exploration.pois || [], save.exploration.species || []);
+    voxelBlocks.loadBlocks(save.craft.blocks || []);
+    placement.spawnSaved(crafting.buildings);
+    state.timeOfDay = save.world.timeOfDay ?? 9.6;
+    state.season = save.world.season ?? 'spring';
+    state.seasonBlend = SEASON_ORDER.indexOf(state.season);
+    state.weather = save.world.weather ?? 'clear';
+    hud.setSelectedEnemyCount(save.world.enemyTribes ?? 1);
+    player.teleport(save.playerPos.x, save.playerPos.z);
+    player.yaw = save.playerPos.yaw ?? Math.PI;
+    applyHeroConfig(save.miiConfig || DEFAULT_OUTA_CONFIG, null);
+    syncHeldTool();
+    spawnWorldEntities(save.world.enemyTribes ?? 1);
+    gameEnded = false;
+    loadingSlot = false;
+    craftUi.render();
+    hud.syncDrawerUi();
+  };
+
+  const loadSlotAndEnter = (slotId: string) => {
+    const save = loadSaveSlot(slotId);
+    if (!save) {
+      hud.showToast('Erreur', 'Partie introuvable', 'Lancement d’une nouvelle aventure', 2.4);
+      restartNewGame(hud.getSelectedEnemyCount());
+      return;
+    }
+    applyLoadedSlot(save);
+    isMenuActive = false;
+    sound.unlock();
+    requestWakeLock();
+    hud.showToast('Partie reprise', `${activeMiiConfig.name || 'Outa'} · Nv.${crafting.playerLevel}`, `${crafting.buildings.length} bât. · ${voxelBlocks.blocks.length} blocs`, 3.0);
+  };
+
   const restartNewGame = (enemyCount: number) => {
+    loadingSlot = true;
     for (const b of [...crafting.buildings]) {
       placement.remove(b.uid);
     }
+    voxelBlocks.clearAll();
+    toggleBlockMode(false);
     crafting.resetForNewGame();
+    exploration.reset();
     fishing.cancel();
     gameEnded = false;
+    const slots = listSaveSlots();
+    activeSlotId = createSlotId();
+    activeSlotName = `Aventure #${slots.length + 1}`;
     player.teleport(0, 32);
     syncHeldTool();
     spawnWorldEntities(enemyCount);
+    loadingSlot = false;
+    saveActiveSlot();
     craftUi.render();
     hud.showToast(
       'Nouvelle partie',
       enemyCount === 0 ? 'Mode exploration libre' : `${enemyCount} tribu(s) rivale(s)`,
-      'Construisez votre village et équipez Outa !',
+      'Construisez votre village, vos blocs et battez les chefs rivaux !',
       3.4
     );
   };
 
+  const saveAndQuitToMenu = () => {
+    saveActiveSlot();
+    toggleBlockMode(false);
+    craftUi.close();
+    craftUi.closeCrate();
+    placement.cancelPlacement();
+    fishing.cancel();
+    mp.disconnect();
+    isMenuActive = true;
+    hud.openStartMenu(getSaveSummary(), listSaveSlots(), activeSlotId);
+    hud.showToast('Sauvegardé', `${activeMiiConfig.name || 'Outa'}`, 'Votre partie est prête à être reprise.', 2.6);
+  };
+
   const hud = new GameHUD(uiRoot, state, player, exploration, {
     onEnter: (enemyCount) => {
+      const slots = listSaveSlots();
+      if (slots.length > 0 && !activeSlotId) {
+        loadSlotAndEnter(slots[0].id);
+        return;
+      }
       isMenuActive = false;
       sound.unlock();
       requestWakeLock();
       gameEnded = false;
-      spawnWorldEntities(enemyCount);
+      if (!activeSlotId) {
+        activeSlotId = createSlotId();
+        activeSlotName = `Aventure #${slots.length + 1}`;
+        spawnWorldEntities(enemyCount);
+        saveActiveSlot();
+      }
       syncHeldTool();
       if (enemyCount > 0) {
-        hud.showToast('Objectif de tribu', `${enemyCount} tribu(s) rivale(s) détectée(s)`, 'Suivez les losanges rouges sur la carte GTA', 4.2);
+        hud.showToast('Objectif de tribu', `${enemyCount} tribu(s) rivale(s) détectée(s)`, 'Suivez les losanges rouges sur la carte', 4.2);
       }
       if (isMobile && document.documentElement.requestFullscreen) {
         document.documentElement.requestFullscreen().catch(() => {});
@@ -535,13 +763,37 @@ async function bootstrap() {
         orient?.lock?.('landscape').catch(() => {});
       }
     },
+    onLoadSlot: (slotId) => {
+      loadSlotAndEnter(slotId);
+    },
+    onDeleteSlot: (slotId) => {
+      deleteSaveSlot(slotId);
+      if (activeSlotId === slotId) activeSlotId = null;
+      const slots = listSaveSlots();
+      hud.setSlotsList(slots, activeSlotId);
+      hud.setSaveSummary(getSaveSummary());
+    },
     onReturnToMenu: () => {
+      toggleBlockMode(false);
       craftUi.close();
       craftUi.closeCrate();
       placement.cancelPlacement();
       fishing.cancel();
       isMenuActive = true;
-      hud.openStartMenu(getSaveSummary());
+      hud.openStartMenu(getSaveSummary(), listSaveSlots(), activeSlotId);
+    },
+    onSaveAndQuit: () => saveAndQuitToMenu(),
+    onOpenMii: () => {
+      sound.unlock();
+      miiCreator.open(activeMiiConfig);
+    },
+    onOpenMp: () => {
+      sound.unlock();
+      mpModal.open();
+    },
+    onToggleBlocks: () => {
+      sound.unlock();
+      toggleBlockMode();
     },
     onQualityChange: (q) => applyQuality(q),
     onSeasonSelect: (s) => {
@@ -590,6 +842,7 @@ async function bootstrap() {
     onTogglePhoto: () => {
       state.photoMode = !state.photoMode;
       if (state.photoMode) {
+        toggleBlockMode(false);
         craftUi.close();
         craftUi.closeCrate();
         placement.cancelPlacement();
@@ -606,6 +859,7 @@ async function bootstrap() {
     onHarvest: () => performContextAction(),
     onToggleCraft: () => {
       sound.unlock();
+      if (voxelBlocks.buildMode) toggleBlockMode(false);
       craftUi.toggle();
     },
     onToggleMap: () => {
@@ -632,6 +886,124 @@ async function bootstrap() {
   // Mount GTA-style Tactical Minimap inside #hud-wrap so photo-mode & left-handed swap work cleanly
   const hudWrap = document.getElementById('hud-wrap') ?? uiRoot;
   const minimap = new GtaMinimap(hudWrap);
+
+  // V9: Multiplayer (PeerJS WebRTC + instant same-browser BroadcastChannel fallback)
+  const mp: MultiplayerManager = new MultiplayerManager(scene, {
+    getLocalPacket: () => ({
+      id: mp.localId,
+      name: activeMiiConfig.name || 'Outa',
+      mii: { ...activeMiiConfig },
+      x: player.position.x,
+      y: player.position.y,
+      z: player.position.z,
+      yaw: player.yaw,
+      speedNorm: player.speedNorm,
+      swimming: player.swimming,
+      toolKey: crafting.getEquippedTool()?.def.modelKey ?? null,
+      swinging: player.rig.isSwinging(),
+      hp: crafting.hp,
+    }),
+    getWorldSnapshot: () => ({
+      world: { timeOfDay: state.timeOfDay, season: state.season, weather: state.weather },
+      blocks: [...voxelBlocks.blocks],
+      buildings: [...crafting.buildings],
+    }),
+    onApplyWorldSnapshot: (msg) => {
+      state.timeOfDay = msg.world.timeOfDay ?? state.timeOfDay;
+      if (SEASON_ORDER.includes(msg.world.season as SeasonId)) {
+        state.season = msg.world.season as SeasonId;
+        state.seasonBlend = SEASON_ORDER.indexOf(state.season);
+      }
+      state.weather = (msg.world.weather as WorldState['weather']) || state.weather;
+      voxelBlocks.loadBlocks(msg.blocks || []);
+      for (const b of [...crafting.buildings]) placement.remove(b.uid);
+      crafting.buildings = (msg.buildings || []).filter((b) => RECIPE_MAP[b.recipeId]);
+      placement.spawnSaved(crafting.buildings);
+      craftUi.render();
+      hud.showToast('Session synchronisée', `${msg.hostPlayer.name} (hôte)`, `${voxelBlocks.blocks.length} blocs · ${crafting.buildings.length} bât.`, 2.8);
+    },
+    onRemoteBlockPlace: (blk) => {
+      voxelBlocks.placeBlock(blk.blockId, blk.gx, blk.gy, blk.gz, blk.rotY, blk.id);
+    },
+    onRemoteBlockBreak: (blockId) => {
+      voxelBlocks.removeBlock(blockId);
+    },
+    onRemoteBuildingPlace: (rec) => {
+      if (crafting.buildings.some((b) => b.uid === rec.uid)) return;
+      const recipe = RECIPE_MAP[rec.recipeId];
+      if (!recipe) return;
+      crafting.buildings.push(rec);
+      placement.instantiate(rec, recipe);
+      craftUi.render();
+    },
+    onRemoteBuildingRemove: (uid) => {
+      placement.remove(uid);
+      crafting.buildings = crafting.buildings.filter((b) => b.uid !== uid);
+      craftUi.render();
+    },
+    onChat: (fromName, text) => {
+      mpModal.appendChat(fromName, text);
+      hud.showToast('Chat multijoueur', fromName, text, 3.0);
+    },
+    onStatusChange: (status, code, peerCount) => {
+      mpModal.setStatus(status, code, peerCount);
+      hud.setMpBadge(Boolean(code), peerCount);
+    },
+  });
+
+  // V9: Mii Creator Modal (Switch-style modular character editor with live 3D turntable)
+  const miiCreator = new MiiCreatorModal(uiRoot, activeMiiConfig, {
+    getOutaProto: () => heroOutaProto,
+    getMiiProto: () => miiProto,
+    onApply: (cfg, portraitUrl) => {
+      applyHeroConfig(cfg, portraitUrl);
+      sound.playDiscoverChime();
+      hud.showToast(
+        cfg.mode === 'mii' ? 'Avatar Mii prêt !' : 'Outa activé',
+        cfg.name,
+        cfg.mode === 'mii' ? 'Votre héros personnalisé remplace Outa !' : 'Modèle Pixar temps réel actif',
+        2.6
+      );
+    },
+  });
+
+  // V9: Multiplayer Invite-Code Modal
+  const mpModal = new MpModal(uiRoot, {
+    onHost: () => {
+      if (isMenuActive) {
+        isMenuActive = false;
+        hud.hideStartMenu();
+      }
+      if (!activeSlotId) {
+        activeSlotId = createSlotId();
+        activeSlotName = `Multi ${new Date().toLocaleDateString('fr-FR')}`;
+        spawnWorldEntities(hud.getSelectedEnemyCount());
+        saveActiveSlot();
+      }
+      const code = mp.hostRoom();
+      hud.showToast('Salon créé !', `Code : ${code}`, 'Partagez ce code pour inviter un ami', 4.0);
+      return code;
+    },
+    onJoin: (rawCode) => {
+      if (isMenuActive) {
+        isMenuActive = false;
+        hud.hideStartMenu();
+        if (!activeSlotId) {
+          activeSlotId = createSlotId();
+          activeSlotName = `Invité ${rawCode.toUpperCase()}`;
+          spawnWorldEntities(0);
+        }
+      }
+      const ok = mp.joinRoom(rawCode);
+      if (ok) hud.showToast('Connexion…', rawCode.toUpperCase(), 'Synchronisation avec l’hôte', 3.0);
+      return ok;
+    },
+    onDisconnect: () => {
+      mp.disconnect();
+      hud.showToast('Multijoueur', 'Session quittée', 'Vous jouez maintenant en solo', 2.2);
+    },
+    onSendChat: (text) => mp.sendChat(text),
+  });
 
   const craftUi = new CraftUI(uiRoot, crafting, {
     onSelectSpecialty: (t) => {
@@ -677,6 +1049,7 @@ async function bootstrap() {
     },
     onStartPlace: (recipe: CraftRecipe) => {
       sound.unlock();
+      toggleBlockMode(false);
       placement.startPlacement(recipe, player.yaw);
     },
     onRotatePlace: (deltaRad: number) => placement.rotateGhost(deltaRad),
@@ -692,6 +1065,7 @@ async function bootstrap() {
       const rec = crafting.addPlacedBuilding(recipe.id, pos.x, pos.z, rotY);
       placement.instantiate(rec, recipe);
       spawnVillagersForBuilding(rec, recipe);
+      mp.broadcast({ type: 'building_place', rec });
       const lvl = crafting.spendAndAward(recipe);
       placement.cancelPlacement();
       sound.playBuild();
@@ -710,6 +1084,7 @@ async function bootstrap() {
         hud.showToast('Construit !', recipe.name, villagerNote, 3.2);
       }
       craftUi.render();
+      scheduleAutoSave();
     },
     onCancelPlace: () => placement.cancelPlacement(),
     onTeleportBuilding: (b) => {
@@ -719,17 +1094,41 @@ async function bootstrap() {
       tribes.removeVillagersByBuilding(b.uid);
       placement.remove(b.uid);
       crafting.removeBuilding(b.uid);
+      mp.broadcast({ type: 'building_remove', uid: b.uid });
       sound.playHarvest('wood');
       hud.showToast('Retiré', 'Matériaux remboursés', '100 % des ressources rendues au sac', 2.2);
+      scheduleAutoSave();
     },
     getFriendlyVillagerCount: () => tribes.villagers.filter((v) => v.tribeId === 0).length,
+    onSelectBlock: (blockId) => {
+      voxelBlocks.selectedBlockId = blockId;
+    },
+    onPlaceBlock: () => {
+      sound.unlock();
+      placeVoxelBlock();
+    },
+    onBreakBlock: () => {
+      sound.unlock();
+      breakVoxelBlock();
+    },
+    onRotateBlock: () => {
+      voxelBlocks.rotStep = (voxelBlocks.rotStep + 1) % 4;
+    },
+    onStepBlockHeight: (delta) => {
+      voxelBlocks.heightOffset = clamp(voxelBlocks.heightOffset + delta, -2, 8);
+    },
+    onCloseBlockMode: () => toggleBlockMode(false),
   });
 
   // Keyboard shortcuts
   window.addEventListener('keydown', (e) => {
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     if (isMenuActive) {
       if (e.code === 'Escape') {
         document.getElementById('controls-modal')?.classList.remove('open');
+        miiCreator.close();
+        mpModal.close();
       }
       return;
     }
@@ -739,6 +1138,15 @@ async function bootstrap() {
       } else {
         performContextAction();
       }
+    }
+    if (e.code === 'KeyV' && !e.repeat) {
+      toggleBlockMode();
+    }
+    if (voxelBlocks.buildMode) {
+      if (e.code === 'KeyX' && !e.repeat) breakVoxelBlock();
+      if (e.code === 'KeyR' && !e.repeat) voxelBlocks.rotStep = (voxelBlocks.rotStep + 1) % 4;
+      if (e.code === 'BracketLeft') voxelBlocks.heightOffset = clamp(voxelBlocks.heightOffset - 1, -2, 8);
+      if (e.code === 'BracketRight') voxelBlocks.heightOffset = clamp(voxelBlocks.heightOffset + 1, -2, 8);
     }
     if (e.code === 'KeyB' && !e.repeat) {
       sound.unlock();
@@ -757,8 +1165,11 @@ async function bootstrap() {
     }
     if (e.code === 'Escape') {
       placement.cancelPlacement();
+      toggleBlockMode(false);
       craftUi.close();
       craftUi.closeCrate();
+      miiCreator.close();
+      mpModal.close();
     }
   });
 
@@ -793,10 +1204,11 @@ async function bootstrap() {
     hud.setProgress(pct, label);
   });
 
-  // Load V5 faithful Hero Outa, tools, villagers, tribe totem & forest animals (68% -> 98%)
+  // Load Hero Outa, modular Mii avatar, tools, villagers, tribe totem & 7 Blender animals (68% -> 98%)
   const v5Loader = new GLTFLoader();
   const v5Keys = [
     'hero_outa',
+    'mii_avatar',
     'tool_stick',
     'tool_spear',
     'tool_axe',
@@ -806,21 +1218,32 @@ async function bootstrap() {
     'tribe_totem',
     'animal_rabbit',
     'animal_boar',
+    'animal_deer',
+    'animal_fox',
+    'animal_wolf',
+    'animal_bear',
+    'animal_sheep',
   ];
   for (let i = 0; i < v5Keys.length; i++) {
     const k = v5Keys[i];
     hud.setProgress(68 + Math.round((i / v5Keys.length) * 30), `Chargement : ${k.replace(/_/g, ' ')}…`);
     const gltf = await v5Loader.loadAsync(`./models/${k}.glb`);
     if (k === 'hero_outa') {
+      heroOutaProto = gltf.scene;
       player.rig.attachHeroModel(gltf.scene, state.quality);
       heroLoaded = true;
+    } else if (k === 'mii_avatar') {
+      miiProto = gltf.scene;
+      tribes.registerModel(k, gltf.scene);
     } else {
       tribes.registerModel(k, gltf.scene);
       if (k.startsWith('tool_')) {
         player.rig.registerToolModel(k, gltf.scene);
+        mp.registerTool(k, gltf.scene);
       }
     }
   }
+  mp.setPrototypes(heroOutaProto, miiProto);
   // Register house_cabin prototype for enemy tribe camps next to their totem HQs
   const cabinParts = assets.getModelParts('house_cabin');
   if (cabinParts) {
@@ -834,7 +1257,9 @@ async function bootstrap() {
     tribes.registerModel('house_cabin', cabinG);
   }
 
-  // Restore saved player-built objects & houses, spawn initial entities & equip Outa's flint spear!
+  // Populate multi-slot Start Menu (auto-migrating legacy V2-V8 saves!)
+  const initSlots = listSaveSlots();
+  hud.setSlotsList(initSlots, activeSlotId);
   placement.spawnSaved(crafting.buildings);
   syncHeldTool();
   spawnWorldEntities(hud.getSelectedEnemyCount());
@@ -842,11 +1267,19 @@ async function bootstrap() {
   hud.setSaveSummary(getSaveSummary());
   hud.setProgress(100, 'La forêt d’Outa est prête !');
 
+  // If opened with ?join=OUTA-XXXX invite link, prefill multiplayer modal automatically!
+  const urlJoinCode = new URLSearchParams(location.search).get('join');
+  if (urlJoinCode) {
+    setTimeout(() => mpModal.open(urlJoinCode), 250);
+  }
+
   // Automated QA & inspection helpers
   (window as unknown as Record<string, unknown>).__OUTA__ = {
     state,
     crafting,
     tribes,
+    voxelBlocks,
+    mp,
     teleport: (x: number, z: number, yaw = Math.PI, pitch = 0.22, dist = 10) => {
       player.camYaw = yaw;
       player.camPitch = pitch;
@@ -889,6 +1322,55 @@ async function bootstrap() {
         return true;
       }
       return false;
+    },
+    openMii: (open = true) => {
+      if (open) miiCreator.open(activeMiiConfig);
+      else miiCreator.close();
+    },
+    setMiiPreset: (label: string) => miiCreator.applyPresetByLabel(label),
+    applyMiiConfig: (cfg: Partial<MiiConfig>) => {
+      applyHeroConfig({ ...activeMiiConfig, ...cfg }, null);
+    },
+    openMp: (open = true, code?: string) => {
+      if (open) mpModal.open(code);
+      else mpModal.close();
+    },
+    hostRoom: (customCode?: string) => {
+      if (isMenuActive) {
+        isMenuActive = false;
+        hud.hideStartMenu();
+      }
+      if (!activeSlotId) {
+        activeSlotId = createSlotId();
+        activeSlotName = 'Salon Multi';
+      }
+      return mp.hostRoom(customCode);
+    },
+    joinRoom: (code: string) => {
+      if (isMenuActive) {
+        isMenuActive = false;
+        hud.hideStartMenu();
+      }
+      return mp.joinRoom(code);
+    },
+    sendChat: (txt: string) => mp.sendChat(txt),
+    toggleBlocks: (force?: boolean) => toggleBlockMode(force),
+    selectBlock: (blockId: string) => {
+      voxelBlocks.selectedBlockId = blockId;
+    },
+    placeBlock: () => placeVoxelBlock(),
+    breakBlock: () => breakVoxelBlock(),
+    saveAndQuit: () => saveAndQuitToMenu(),
+    getSlots: () => listSaveSlots(),
+    loadSlot: (id: string) => loadSlotAndEnter(id),
+    teleportToAnimal: (kind: AnimalKind) => {
+      const a = tribes.animals.find((x) => x.kind === kind);
+      if (!a) return false;
+      player.camYaw = 0;
+      player.camPitch = 0.25;
+      player.setZoomDist(7.5);
+      player.teleport(a.x, a.z + 5.5);
+      return true;
     },
     toggleMap: () => minimap.toggleExpand(),
     setEnemyTribes: (n: number) => {
@@ -934,13 +1416,18 @@ async function bootstrap() {
       const n = enemyCount ?? hud.getSelectedEnemyCount();
       isMenuActive = false;
       hud.setSelectedEnemyCount(n);
+      if (!activeSlotId) {
+        activeSlotId = createSlotId();
+        activeSlotName = `Aventure #${listSaveSlots().length + 1}`;
+      }
       spawnWorldEntities(n);
       syncHeldTool();
+      saveActiveSlot();
       hud.hideStartMenu();
     },
     openMenu: () => {
       isMenuActive = true;
-      hud.openStartMenu(getSaveSummary());
+      hud.openStartMenu(getSaveSummary(), listSaveSlots(), activeSlotId);
     },
     isMenuOpen: () => isMenuActive,
     setRainbow: (v: number) => {
@@ -960,6 +1447,8 @@ async function bootstrap() {
     },
     getStats: () => ({
       heroLoaded,
+      heroMode: activeMiiConfig.mode,
+      heroName: activeMiiConfig.name,
       hp: crafting.hp,
       maxHp: crafting.maxHp,
       level: crafting.playerLevel,
@@ -970,6 +1459,10 @@ async function bootstrap() {
       animals: tribes.animals.length,
       enemyTribes: tribes.totalEnemyTribes,
       aliveTribes: tribes.getAliveEnemyCount(),
+      blocks: voxelBlocks.blocks.length,
+      mpPeers: mp.remotePlayers.size,
+      mpCode: mp.roomCode,
+      slots: listSaveSlots().length,
       composerSupported: postPipeline.supported,
       gtaoSupported: Boolean(postPipeline.gtaoPass),
       aoEnabled: state.aoEnabled,
@@ -1093,6 +1586,8 @@ async function bootstrap() {
     water.update(dt, elapsed, sky.colors, state, (scene.fog as THREE.FogExp2).density, player.position, inWater);
     assets.update(dt, elapsed, player.position, state, preset, sky.colors.dayFactor);
     placement.update(elapsed, player.position, player.camYaw, sky.colors.dayFactor);
+    voxelBlocks.update(elapsed, player.position, player.camYaw, sky.colors.dayFactor);
+    mp.update(dt, elapsed);
     particles.update(dt, elapsed, player.position, state, sky.colors.dayFactor, preset.particleScale);
     wildlife.update(elapsed, state, sky.colors.dayFactor, preset.particleScale);
     sound.update(dt, player.position, state, sky.colors.dayFactor);
@@ -1128,12 +1623,12 @@ async function bootstrap() {
         }
       },
       onRaidAlert: (tribeName) => {
-        hud.showToast('Alerte raid !', tribeName, 'Un guerrier ennemi marche vers votre village !', 3.4);
+        hud.showToast('Alerte raid !', tribeName, 'Escouade ennemie (brute/archer) en approche !', 3.4);
       },
     });
 
     // Detect contextual action priority (bite/fish > attack > crate > cast rod > harvest)
-    if (!isMenuActive && !placement.activeRecipe && !state.photoMode && !gameEnded) {
+    if (!isMenuActive && !placement.activeRecipe && !voxelBlocks.buildMode && !state.photoMode && !gameEnded) {
       currentTarget = tribes.findNearestTarget(player.position.x, player.position.z, 5.2);
       currentCrate = findNearestCrate(player.position.x, player.position.z, 4.4);
       const eq = crafting.getEquippedTool();
@@ -1219,6 +1714,11 @@ async function bootstrap() {
         hud.setContextAction(null, null);
       }
 
+      const remoteList = Array.from(mp.remotePlayers.values()).map((r) => ({
+        x: r.group.position.x,
+        z: r.group.position.z,
+        name: r.name,
+      }));
       minimap.render(
         player.position.x,
         player.position.z,
@@ -1227,23 +1727,34 @@ async function bootstrap() {
         crafting.buildings,
         tribes.villagers,
         tribes.animals,
-        tribes.enemyTribes
+        tribes.enemyTribes,
+        remoteList
       );
 
       craftUi.updatePlacementBar(placement.activeRecipe?.name ?? null, placement.canPlace);
+      const selBlk = BLOCK_DEF_MAP[voxelBlocks.selectedBlockId];
+      craftUi.updateBlockBar(
+        voxelBlocks.buildMode,
+        voxelBlocks.selectedBlockId,
+        voxelBlocks.heightOffset,
+        Boolean(voxelBlocks.targetBreakId),
+        Boolean(selBlk && crafting.canSpendCost(selBlk.cost))
+      );
       craftUi.updateBuffPill(crafting.speedBoostTimer);
       hudTick = 0;
     }
 
     const weatherDamp = state.weather === 'rain' ? 0.35 : state.weather === 'fog' ? 0.6 : 1.0;
     sunbeams.update(elapsed, sky.colors.dayFactor, sky.colors.sunsetFactor, weatherDamp, player.position.y);
-    postPipeline.render(camera, sky.colors.sunDir, sky.colors.sunColor, sky.colors.dayFactor, sky.colors.sunsetFactor, weatherDamp, {
-      aoEnabled: state.aoEnabled && preset.aoEnabled,
-      bloomEnabled: preset.bloomEnabled,
-      godRaysEnabled: state.godRaysEnabled && preset.godRaysEnabled,
-      directFallback: state.quality === 'eco',
-      bypassComposer: state.quality === 'eco_plus',
-    });
+    if (!miiCreator.isOpen()) {
+      postPipeline.render(camera, sky.colors.sunDir, sky.colors.sunColor, sky.colors.dayFactor, sky.colors.sunsetFactor, weatherDamp, {
+        aoEnabled: state.aoEnabled && preset.aoEnabled,
+        bloomEnabled: preset.bloomEnabled,
+        godRaysEnabled: state.godRaysEnabled && preset.godRaysEnabled,
+        directFallback: state.quality === 'eco',
+        bypassComposer: state.quality === 'eco_plus',
+      });
+    }
   };
 
   requestAnimationFrame(animate);
