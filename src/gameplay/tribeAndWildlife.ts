@@ -3,6 +3,15 @@ import { getTerrainHeight, getWaterSurfaceHeight, WORLD_HALF } from '../world/te
 import type { ResourceId, VillagerRole } from '../core/craftingData';
 import type { HarvestNode } from '../world/assetsAndProps';
 import { buildMiiInstance, generateVillagerMii, makeNameplate } from '../player/miiSystem';
+import {
+  bindHumanoidRig,
+  animateHumanoid,
+  bindAnimalRig,
+  animateAnimal,
+  type HumanoidRigRefs,
+  type AnimalRigRefs,
+} from '../player/characterAnim';
+import { createBlobShadow } from '../player/blobShadow';
 import type { VoxelBlockSystem } from '../world/voxelBlocks';
 
 export type AnimalKind = 'rabbit' | 'boar' | 'deer' | 'fox' | 'wolf' | 'bear' | 'sheep';
@@ -12,6 +21,9 @@ export interface AnimalEntity {
   id: string;
   kind: AnimalKind;
   group: THREE.Group;
+  rig: AnimalRigRefs | null;
+  blobShadow: THREE.Mesh;
+  phaseOffset: number;
   hp: number;
   maxHp: number;
   x: number;
@@ -37,6 +49,10 @@ export interface VillagerEntity {
   name: string;
   homeBuildingUid?: string;
   group: THREE.Group;
+  rig: HumanoidRigRefs | null;
+  blobShadow: THREE.Mesh;
+  phaseOffset: number;
+  swingTimer: number;
   hp: number;
   maxHp: number;
   damage: number;
@@ -130,6 +146,34 @@ export class TribeAndWildlifeSystem {
   private projGeo = new THREE.ConeGeometry(0.11, 0.95, 6);
   private projMat = new THREE.MeshBasicMaterial({ color: 0xffd27a });
   private voxelBlocks: VoxelBlockSystem | null = null;
+  private shadowsEnabled = true;
+  private entityCullDist = 220;
+
+  public setCullDistance(d: number): void {
+    this.entityCullDist = Math.max(60, d);
+  }
+
+  public setShadowsEnabled(on: boolean): void {
+    this.shadowsEnabled = on;
+    for (const a of this.animals) {
+      a.blobShadow.visible = !on;
+      a.group.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh && c !== a.blobShadow && c !== a.hpBar) {
+          c.castShadow = on;
+          c.receiveShadow = on;
+        }
+      });
+    }
+    for (const v of this.villagers) {
+      v.blobShadow.visible = !on;
+      v.group.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh && c !== v.blobShadow && c !== v.hpBar) {
+          c.castShadow = on;
+          c.receiveShadow = on;
+        }
+      });
+    }
+  }
 
   constructor(private scene: THREE.Scene) {
     this.group.name = 'Tribes_And_Wildlife';
@@ -163,15 +207,15 @@ export class TribeAndWildlifeSystem {
               }
             }
             m.material = mat;
-            m.castShadow = true;
-            m.receiveShadow = true;
+            m.castShadow = this.shadowsEnabled;
+            m.receiveShadow = this.shadowsEnabled;
           }
         });
       } else {
         c.traverse((ch) => {
           if ((ch as THREE.Mesh).isMesh) {
-            ch.castShadow = true;
-            ch.receiveShadow = true;
+            ch.castShadow = this.shadowsEnabled;
+            ch.receiveShadow = this.shadowsEnabled;
           }
         });
       }
@@ -221,6 +265,12 @@ export class TribeAndWildlifeSystem {
 
         const g = this.cloneProto(st.model);
         g.scale.setScalar(st.scale);
+        const rig = bindAnimalRig(g);
+        const shadowRadius = kind === 'bear' ? 1.05 : kind === 'deer' ? 0.78 : kind === 'rabbit' ? 0.36 : 0.62;
+        const blobShadow = createBlobShadow(shadowRadius, 0.82);
+        blobShadow.visible = !this.shadowsEnabled;
+        g.add(blobShadow);
+
         const hpBar = makeHpBar(st.barW, st.alwaysHostile ? 0xef5368 : 0xf2a649);
         hpBar.position.y = st.barY;
         g.add(hpBar);
@@ -231,6 +281,9 @@ export class TribeAndWildlifeSystem {
           id: `an_${kind}_${idx}`,
           kind,
           group: g,
+          rig,
+          blobShadow,
+          phaseOffset: idx * 1.13,
           hp: st.hp,
           maxHp: st.hp,
           x: ax,
@@ -320,19 +373,21 @@ export class TribeAndWildlifeSystem {
     const miiCfg = generateVillagerMii(role, tribeId, tintHex, enemyTier);
     const miiProto = this.models.get('mii_avatar');
     let g: THREE.Group;
-    let handSocket: THREE.Object3D | null = null;
+    let rig: HumanoidRigRefs | null = null;
     if (miiProto) {
       g = new THREE.Group();
-      const mii = buildMiiInstance(miiProto, miiCfg);
+      const mii = buildMiiInstance(miiProto, miiCfg, this.shadowsEnabled);
       const scale = enemyTier === 'chief' ? 1.24 : enemyTier === 'brute' ? 1.16 : 1.04;
       mii.scale.setScalar(scale);
-      mii.traverse((c) => {
-        if (c.name === 'Mii_Arm_L') handSocket = c;
-      });
+      rig = bindHumanoidRig(mii);
       g.add(mii);
     } else {
       g = this.cloneProto('villager_unit', roleColor);
     }
+
+    const blobShadow = createBlobShadow(enemyTier === 'chief' ? 0.85 : 0.68, 0.85);
+    blobShadow.visible = !this.shadowsEnabled;
+    g.add(blobShadow);
 
     const toolKey =
       enemyTier === 'archer'
@@ -348,11 +403,13 @@ export class TribeAndWildlifeSystem {
                 : null;
     if (toolKey) {
       const tp = this.cloneProto(toolKey);
-      if (handSocket) {
-        tp.position.set(-0.15, -0.44, -0.06);
+      const hand = rig?.forearmL ?? rig?.armL;
+      if (hand) {
+        if (rig?.forearmL) tp.position.set(-0.048, -0.258, 0.032);
+        else tp.position.set(-0.15, -0.44, -0.06);
         tp.rotation.set(0.65, -0.1, 0.25);
         tp.scale.setScalar(enemyTier === 'chief' ? 1.22 : 1.02);
-        (handSocket as THREE.Object3D).add(tp);
+        hand.add(tp);
       } else {
         tp.position.set(0.36, 1.0, 0.14);
         g.add(tp);
@@ -408,6 +465,10 @@ export class TribeAndWildlifeSystem {
       name: miiCfg.name,
       homeBuildingUid,
       group: g,
+      rig,
+      blobShadow,
+      phaseOffset: Math.random() * Math.PI * 2,
+      swingTimer: 0,
       hp: maxHp,
       maxHp,
       damage,
@@ -665,9 +726,24 @@ export class TribeAndWildlifeSystem {
       const hop = a.kind === 'rabbit' ? Math.abs(Math.sin(elapsed * 8.0 + a.homeX)) * 0.14 : 0;
       a.group.position.set(a.x, y + hop, a.z);
       a.group.rotation.y = a.yaw;
-      if (a.hp < a.maxHp || a.hostile) {
+      const aVis = pd < this.entityCullDist;
+      a.group.visible = aVis;
+      if (aVis && a.rig) {
+        const aSpeed = a.hostile && pd < st.aggro
+          ? 0.92
+          : st.fleeDist && (pd < st.fleeDist || a.fleeing) && pd < 19
+            ? 1.0
+            : Math.hypot(a.targetX - a.x, a.targetZ - a.z) > 0.6
+              ? 0.36
+              : 0;
+        const isGrazing = aSpeed === 0 && (a.kind === 'deer' || a.kind === 'sheep') && Math.sin(elapsed * 0.4 + a.phaseOffset) > 0.15;
+        animateAnimal(a.rig, elapsed, aSpeed, a.hostile, a.phaseOffset, isGrazing);
+      }
+      if (aVis && (a.hp < a.maxHp || a.hostile)) {
         a.hpBar.visible = true;
         faceCam(a.hpBar, a.hp / a.maxHp);
+      } else {
+        a.hpBar.visible = false;
       }
     }
 
@@ -707,10 +783,16 @@ export class TribeAndWildlifeSystem {
       const v = this.villagers[i];
       v.actionCd = Math.max(0, v.actionCd - dt);
       v.workTimer -= dt;
+      v.swingTimer = Math.max(0, v.swingTimer - dt);
 
-      if (v.hp < v.maxHp || v.enemyTier === 'chief') {
+      const pdPre = Math.hypot(playerPos.x - v.x, playerPos.z - v.z);
+      const vVis = pdPre < this.entityCullDist;
+      v.group.visible = vVis;
+      if (vVis && (v.hp < v.maxHp || v.enemyTier === 'chief')) {
         v.hpBar.visible = true;
         faceCam(v.hpBar, v.hp / v.maxHp);
+      } else {
+        v.hpBar.visible = false;
       }
 
       let foe: VillagerEntity | null = null;
@@ -724,17 +806,21 @@ export class TribeAndWildlifeSystem {
         }
       }
 
-      const pd = Math.hypot(playerPos.x - v.x, playerPos.z - v.z);
+      const pd = pdPre;
       let moveX = 0;
       let moveZ = 0;
+      let isWorking = false;
+      let isAiming = false;
       const speed = v.moveSpeed;
 
       if (foe) {
         const ang = Math.atan2(foe.x - v.x, foe.z - v.z);
         v.yaw = ang;
         if (v.enemyTier === 'archer' && foeDist < 16 && foeDist > 5) {
+          isAiming = true;
           if (v.actionCd <= 0) {
             v.actionCd = 1.9;
+            v.swingTimer = 0.34;
             foe.hp -= v.damage;
             foe.hpBar.visible = true;
             if (foe.hp <= 0) {
@@ -749,6 +835,7 @@ export class TribeAndWildlifeSystem {
           moveZ = Math.cos(ang);
         } else if (v.actionCd <= 0) {
           v.actionCd = 0.95;
+          v.swingTimer = 0.34;
           foe.hp -= v.damage;
           foe.hpBar.visible = true;
           if (foe.hp <= 0) {
@@ -766,18 +853,21 @@ export class TribeAndWildlifeSystem {
         v.yaw = ang;
 
         if (v.enemyTier === 'archer' && pd < 19) {
+          isAiming = true;
           if (pd < 7) {
             moveX = -Math.sin(ang) * 0.7;
             moveZ = -Math.cos(ang) * 0.7;
           }
           if (v.actionCd <= 0) {
             v.actionCd = 2.1;
+            v.swingTimer = 0.34;
             const sy = getTerrainHeight(v.x, v.z) + 1.45;
             this.fireProjectile(v.x, sy, v.z, playerPos.x, playerPos.y + 1.1, playerPos.z, v.damage, 'Flèche rivale');
           }
         } else if (pd <= 2.25) {
           if (v.actionCd <= 0) {
             v.actionCd = v.enemyTier === 'scout' ? 0.9 : 1.12;
+            v.swingTimer = 0.34;
             const label = v.enemyTier === 'chief' ? 'Chef rival' : v.enemyTier === 'brute' ? 'Brute rivale' : 'Guerrier rival';
             cb.onPlayerHit(v.damage, label);
           }
@@ -817,10 +907,13 @@ export class TribeAndWildlifeSystem {
               v.yaw = ang;
               moveX = Math.sin(ang);
               moveZ = Math.cos(ang);
-            } else if (v.workTimer <= 0) {
-              v.workTimer = 4.2;
-              v.carryRes = 'fish';
-              v.state = 'return';
+            } else {
+              isWorking = true;
+              if (v.workTimer <= 0) {
+                v.workTimer = 4.2;
+                v.carryRes = 'fish';
+                v.state = 'return';
+              }
             }
           } else {
             const want: ResourceId =
@@ -844,10 +937,13 @@ export class TribeAndWildlifeSystem {
               v.yaw = ang;
               moveX = Math.sin(ang);
               moveZ = Math.cos(ang);
-            } else if (v.workTimer <= 0) {
-              v.workTimer = 3.6;
-              v.carryRes = want;
-              v.state = 'return';
+            } else {
+              isWorking = true;
+              if (v.workTimer <= 0) {
+                v.workTimer = 3.6;
+                v.carryRes = want;
+                v.state = 'return';
+              }
             }
           }
         } else if (v.state === 'return') {
@@ -884,10 +980,32 @@ export class TribeAndWildlifeSystem {
       v.x = nx;
       v.z = nz;
       const y = getTerrainHeight(v.x, v.z);
-      const moving = Math.hypot(moveX, moveZ) > 0.05;
-      const bob = moving ? Math.abs(Math.sin(elapsed * 8.5 + i)) * 0.10 : Math.sin(elapsed * 2.5 + i) * 0.02;
-      v.group.position.set(v.x, y + bob, v.z);
+      const moveMag = Math.hypot(moveX, moveZ);
+      v.group.position.set(v.x, y, v.z);
       v.group.rotation.y = v.yaw;
+
+      if (v.rig && pd < 85) {
+        const workPose = isAiming
+          ? 'aim'
+          : isWorking
+            ? v.role === 'lumberjack'
+              ? 'chop'
+              : v.role === 'stonemason'
+                ? 'mine'
+                : v.role === 'fisher'
+                  ? 'fish'
+                  : 'chop'
+            : 'none';
+        animateHumanoid(v.rig, elapsed, {
+          speedNorm: Math.min(1, moveMag * (speed / 5.4)),
+          onGround: true,
+          swimming: false,
+          swingProgress: v.swingTimer > 0 ? 1.0 - v.swingTimer / 0.34 : 0,
+          hasTool: v.role !== 'herbalist',
+          workPose,
+          phaseOffset: v.phaseOffset,
+        });
+      }
     }
   }
 }

@@ -189,7 +189,7 @@ export function generateVillagerMii(
  * Clones mii_avatar.glb, swaps visible modular parts (head/hair/eyes/brows/nose/mouth/outfit/accessory)
  * and tints ONLY the 7 named materials so every character looks unique with minimal RAM usage!
  */
-export function buildMiiInstance(proto: THREE.Object3D, cfg: MiiConfig): THREE.Group {
+export function buildMiiInstance(proto: THREE.Object3D, cfg: MiiConfig, castShadows = true): THREE.Group {
   const clone = proto.clone(true) as THREE.Group;
 
   const matCache = new Map<string, THREE.MeshStandardMaterial>();
@@ -203,27 +203,39 @@ export function buildMiiInstance(proto: THREE.Object3D, cfg: MiiConfig): THREE.G
     Mii_Mat_Accent: cfg.accentColor,
   };
 
-  clone.traverse((obj) => {
-    const nm = obj.name;
+  const toRemove: THREE.Object3D[] = [];
+  const shouldKeep = (nm: string): boolean | null => {
     // GLTF splits multi-material Blender objects into Group "Mii_Hair_Ponytail" + children "Mii_Hair_Ponytail_1", etc.
     const base = nm.replace(/_\d+$/, '');
-    if (base === 'Mii_Head_Round') obj.visible = cfg.headShape === 'round';
-    else if (base === 'Mii_Head_Oval') obj.visible = cfg.headShape === 'oval';
-    else if (base.startsWith('Mii_Hair_')) obj.visible = cfg.hairStyle !== 'none' && base === `Mii_Hair_${cfg.hairStyle[0].toUpperCase()}${cfg.hairStyle.slice(1)}`;
-    else if (base.startsWith('Mii_Eyes_')) obj.visible = base === `Mii_Eyes_${cfg.eyeStyle[0].toUpperCase()}${cfg.eyeStyle.slice(1)}`;
-    else if (base.startsWith('Mii_Brows_')) obj.visible = base === `Mii_Brows_${cfg.browStyle[0].toUpperCase()}${cfg.browStyle.slice(1)}`;
-    else if (base.startsWith('Mii_Nose_')) obj.visible = base === `Mii_Nose_${cfg.noseStyle[0].toUpperCase()}${cfg.noseStyle.slice(1)}`;
-    else if (base.startsWith('Mii_Mouth_')) obj.visible = base === `Mii_Mouth_${cfg.mouthStyle[0].toUpperCase()}${cfg.mouthStyle.slice(1)}`;
-    else if (base.startsWith('Mii_Body_')) obj.visible = base === `Mii_Body_${cfg.outfit[0].toUpperCase()}${cfg.outfit.slice(1)}`;
-    else if (base === 'Mii_Acc_Beard') obj.visible = Boolean(cfg.beard);
-    else if (base === 'Mii_Acc_Glasses') obj.visible = cfg.accessory === 'glasses';
-    else if (base === 'Mii_Acc_Headband') obj.visible = cfg.accessory === 'headband';
-    else if (base === 'Mii_Acc_Hat') obj.visible = cfg.accessory === 'hat';
+    if (base === 'Mii_Head_Round') return cfg.headShape === 'round';
+    if (base === 'Mii_Head_Oval') return cfg.headShape === 'oval';
+    if (base.startsWith('Mii_Hair_')) return cfg.hairStyle !== 'none' && base === `Mii_Hair_${cfg.hairStyle[0].toUpperCase()}${cfg.hairStyle.slice(1)}`;
+    if (base.startsWith('Mii_Eyes_')) return base === `Mii_Eyes_${cfg.eyeStyle[0].toUpperCase()}${cfg.eyeStyle.slice(1)}`;
+    if (base.startsWith('Mii_Brows_')) return base === `Mii_Brows_${cfg.browStyle[0].toUpperCase()}${cfg.browStyle.slice(1)}`;
+    if (base.startsWith('Mii_Nose_')) return base === `Mii_Nose_${cfg.noseStyle[0].toUpperCase()}${cfg.noseStyle.slice(1)}`;
+    if (base.startsWith('Mii_Mouth_')) return base === `Mii_Mouth_${cfg.mouthStyle[0].toUpperCase()}${cfg.mouthStyle.slice(1)}`;
+    if (base.startsWith('Mii_Body_')) return base === `Mii_Body_${cfg.outfit[0].toUpperCase()}${cfg.outfit.slice(1)}`;
+    if (base === 'Mii_Acc_Beard') return Boolean(cfg.beard);
+    if (base === 'Mii_Acc_Glasses') return cfg.accessory === 'glasses';
+    if (base === 'Mii_Acc_Headband') return cfg.accessory === 'headband';
+    if (base === 'Mii_Acc_Hat') return cfg.accessory === 'hat';
+    return null;
+  };
+
+  clone.traverse((obj) => {
+    const keep = shouldKeep(obj.name);
+    if (keep === false) {
+      toRemove.push(obj);
+      return;
+    }
+    if (keep === true) {
+      obj.visible = true;
+    }
 
     if ((obj as THREE.Mesh).isMesh) {
       const mesh = obj as THREE.Mesh;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      mesh.castShadow = castShadows;
+      mesh.receiveShadow = castShadows;
       const applyMat = (m: THREE.Material): THREE.Material => {
         const key = m.name || '';
         const baseKey = key.split('.')[0];
@@ -241,6 +253,12 @@ export function buildMiiInstance(proto: THREE.Object3D, cfg: MiiConfig): THREE.G
       }
     }
   });
+
+  // Physically prune unused modular parts so every villager is ~3.5k tris instead of ~15.6k!
+  for (let i = toRemove.length - 1; i >= 0; i--) {
+    const o = toRemove[i];
+    o.parent?.remove(o);
+  }
 
   return clone;
 }

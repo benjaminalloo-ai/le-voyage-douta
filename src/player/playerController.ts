@@ -4,6 +4,8 @@ import { clamp, lerp } from '../core/noise';
 import { CAMERA_PRESETS, type CameraPresetId, type ColliderCircle, type QualityId } from '../core/types';
 import { OutaShellFur, type ShellFurUpdateParams } from './outaShellFur';
 import { buildMiiInstance, makeNameplate, type MiiConfig } from './miiSystem';
+import { bindHumanoidRig, animateHumanoid, type HumanoidRigRefs } from './characterAnim';
+import { createBlobShadow } from './blobShadow';
 import type { VoxelBlockSystem } from '../world/voxelBlocks';
 
 const PRESET_ORDER: CameraPresetId[] = ['close', 'balanced', 'far', 'cinematic', 'first_person'];
@@ -68,10 +70,9 @@ function applyFakeSss(
 }
 
 /**
- * Articulated PlayerRig hosting the Pixar-grade hero_outa.glb (V8):
- * volumetric Shell Fur on Outa_FurBody, Cycles-baked chestnut Hair Cards,
- * double-sphere clearcoat eyes with natural blinking, fake SSS skin glow,
- * plus a live hand socket swapping equipped 3D tools.
+ * Articulated PlayerRig hosting the Pixar-grade hero_outa.glb (V8) OR V10 Mii avatar:
+ * volumetric Shell Fur on Outa_FurBody, articulated elbow/knee/spine/head procedural animation,
+ * grounded BlobShadow disc when shadow maps are disabled, and live hand socket swapping 3D tools.
  */
 export class PlayerRig {
   public readonly root = new THREE.Group();
@@ -80,18 +81,11 @@ export class PlayerRig {
   private heroModel: THREE.Object3D | null = null;
   private miiModel: THREE.Group | null = null;
   private activeMode: 'outa' | 'mii' = 'outa';
-  private outaParts: {
-    armL: THREE.Object3D | null;
-    armR: THREE.Object3D | null;
-    legL: THREE.Object3D | null;
-    legR: THREE.Object3D | null;
-    torso: THREE.Object3D | null;
-  } = { armL: null, armR: null, legL: null, legR: null, torso: null };
+  private outaRig: HumanoidRigRefs | null = null;
+  private miiRig: HumanoidRigRefs | null = null;
+  private blobShadow: THREE.Mesh;
   private armL: THREE.Object3D | null = null;
   private armR: THREE.Object3D | null = null;
-  private legL: THREE.Object3D | null = null;
-  private legR: THREE.Object3D | null = null;
-  private torso: THREE.Object3D | null = null;
   private shellFur: OutaShellFur | null = null;
   private nameplate: THREE.Sprite | null = null;
   private sssBundles: SssUniformBundle[] = [];
@@ -111,6 +105,9 @@ export class PlayerRig {
   constructor() {
     this.root.name = 'Outa_PlayerRig';
     this.root.add(this.body);
+
+    this.blobShadow = createBlobShadow(0.72, 0.9);
+    this.root.add(this.blobShadow);
 
     // Minimal temporary placeholder hidden immediately once hero_outa.glb attaches
     const fallback = new THREE.Mesh(
@@ -142,9 +139,6 @@ export class PlayerRig {
     this.heroModel.traverse((c) => {
       if (c.name === 'Outa_Arm_L') this.armL = c;
       if (c.name === 'Outa_Arm_R') this.armR = c;
-      if (c.name === 'Outa_Leg_L') this.legL = c;
-      if (c.name === 'Outa_Leg_R') this.legR = c;
-      if (c.name === 'Outa_Torso') this.torso = c;
 
       const mesh = c as THREE.Mesh;
       if (!mesh.isMesh) return;
@@ -296,14 +290,10 @@ export class PlayerRig {
       }
     });
 
-    // Save Outa limb references so swapping back from Mii -> Outa is instant and zero-cost
-    this.outaParts = {
-      armL: this.armL,
-      armR: this.armR,
-      legL: this.legL,
-      legR: this.legR,
-      torso: this.torso,
-    };
+    // Save Outa articulated rig so swapping back from Mii -> Outa is instant and zero-cost
+    this.outaRig = bindHumanoidRig(this.heroModel);
+    this.armL = this.outaRig.armL;
+    this.armR = this.outaRig.armR;
 
     // Seat Outa's sandals cleanly on ground y = 0
     this.heroModel.scale.setScalar(1.06);
@@ -311,6 +301,7 @@ export class PlayerRig {
     this.placeholder.visible = false;
     this.body.add(this.heroModel);
     this.heroModel.visible = this.activeMode === 'outa';
+    this.setQuality(quality);
 
     // Mount weapon socket in Outa's screen-right hand (Blender -X = armL) matching reference pose!
     if (this.activeMode === 'outa') {
@@ -355,6 +346,7 @@ export class PlayerRig {
       this.body.add(this.nameplate);
     }
 
+    const castShadows = quality === 'balanced' || quality === 'ultra';
     if (cfg.mode === 'mii' && miiProto) {
       this.activeMode = 'mii';
       if (this.heroModel) this.heroModel.visible = false;
@@ -371,53 +363,53 @@ export class PlayerRig {
         });
         this.miiModel = null;
       }
-      const mii = buildMiiInstance(miiProto, cfg);
+      const mii = buildMiiInstance(miiProto, cfg, castShadows);
       mii.scale.setScalar(1.1);
       mii.position.y = 0.02;
-      let mArmL: THREE.Object3D | null = null;
-      let mArmR: THREE.Object3D | null = null;
-      let mLegL: THREE.Object3D | null = null;
-      let mLegR: THREE.Object3D | null = null;
-      let mTorso: THREE.Object3D | null = null;
-      mii.traverse((c) => {
-        if (c.name === 'Mii_Arm_L') mArmL = c;
-        if (c.name === 'Mii_Arm_R') mArmR = c;
-        if (c.name === 'Mii_Leg_L') mLegL = c;
-        if (c.name === 'Mii_Leg_R') mLegR = c;
-        if (c.name === 'Mii_Torso') mTorso = c;
-      });
+      this.miiRig = bindHumanoidRig(mii);
       this.miiModel = mii;
-      this.armL = mArmL;
-      this.armR = mArmR;
-      this.legL = mLegL;
-      this.legR = mLegR;
-      this.torso = mTorso;
+      this.armL = this.miiRig.armL;
+      this.armR = this.miiRig.armR;
       this.placeholder.visible = false;
       this.body.add(mii);
-      this.attachToolSocketTo(this.armL, -0.15, -0.44, -0.06);
+      // Attach directly into V10 articulated hand palm on Mii_Forearm_L (glTF Y-up: +Z front!)
+      if (this.miiRig.forearmL) {
+        this.attachToolSocketTo(this.miiRig.forearmL, -0.048, -0.258, 0.032);
+      } else {
+        this.attachToolSocketTo(this.armL, -0.15, -0.44, -0.06);
+      }
     } else {
       this.activeMode = 'outa';
       if (this.miiModel) {
         this.miiModel.visible = false;
         this.body.remove(this.miiModel);
         this.miiModel = null;
+        this.miiRig = null;
       }
       if (this.heroModel) {
         this.heroModel.visible = true;
         this.placeholder.visible = false;
       }
-      this.armL = this.outaParts.armL;
-      this.armR = this.outaParts.armR;
-      this.legL = this.outaParts.legL;
-      this.legR = this.outaParts.legR;
-      this.torso = this.outaParts.torso;
+      this.armL = this.outaRig?.armL ?? null;
+      this.armR = this.outaRig?.armR ?? null;
       this.shellFur?.setQuality(quality);
       this.attachToolSocketTo(this.armL, -0.18, -0.49, -0.10);
     }
+    this.setQuality(quality);
   }
 
   public setQuality(quality: QualityId): void {
+    const shadowsOn = quality === 'balanced' || quality === 'ultra';
+    this.blobShadow.visible = !shadowsOn;
     this.shellFur?.setQuality(this.activeMode === 'outa' ? quality : 'eco_plus');
+    if (this.miiModel) {
+      this.miiModel.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) {
+          o.castShadow = shadowsOn;
+          o.receiveShadow = shadowsOn;
+        }
+      });
+    }
   }
 
   public updateShading(camera: THREE.Camera, furParams: ShellFurUpdateParams): void {
@@ -479,28 +471,30 @@ export class PlayerRig {
     swimming: boolean,
     dayFactor: number
   ): void {
-    const cycle = elapsed * (3.2 + speedNorm * 8.2);
-    const bob = swimming
-      ? Math.sin(elapsed * 3.8) * 0.12 - 0.16
-      : onGround
-        ? Math.abs(Math.sin(cycle)) * (0.015 + speedNorm * 0.09)
-        : 0.08;
+    const bob = swimming ? Math.sin(elapsed * 3.8) * 0.08 - 0.14 : 0;
     this.body.position.y = bob;
-    this.body.rotation.x = swimming ? 0.34 : speedNorm * 0.12;
-    this.body.rotation.z = onGround && speedNorm > 0.1 ? Math.sin(cycle * 0.5) * 0.04 * speedNorm : 0;
+    this.body.rotation.x = 0;
+    this.body.rotation.z = 0;
 
-    // Articulated limb swing on faithful hero_outa.glb!
-    const swing = onGround && speedNorm > 0.08 ? Math.sin(cycle) * 0.65 * speedNorm : 0;
-    if (this.legL) this.legL.rotation.x = swing;
-    if (this.legR) this.legR.rotation.x = -swing;
-    if (this.armR) this.armR.rotation.x = swing * 0.72;
-    if (this.torso) {
-      this.torso.rotation.y = Math.sin(cycle * 0.5) * 0.045 * speedNorm;
-      this.torso.scale.y = 1.0 + Math.sin(elapsed * 2.4) * 0.012;
+    let swingProgress = 0;
+    if (this.swingTimer > 0) {
+      this.swingTimer = Math.max(0, this.swingTimer - dt);
+      swingProgress = 1.0 - this.swingTimer / 0.34;
     }
 
-    // Subtle natural periodic Pixar eye blink every ~3.4–5.6 s
-    if (this.eyeBlinkTargets.length > 0) {
+    const activeRig = this.activeMode === 'mii' ? this.miiRig : this.outaRig;
+    if (activeRig) {
+      animateHumanoid(activeRig, elapsed, {
+        speedNorm,
+        onGround,
+        swimming,
+        swingProgress,
+        hasTool: Boolean(this.currentToolKey),
+      });
+    }
+
+    // Subtle natural periodic Pixar eye blink every ~3.4–5.6 s (Outa hero)
+    if (this.activeMode === 'outa' && this.eyeBlinkTargets.length > 0) {
       this.blinkTimer -= dt;
       if (this.blinkTimer <= 0 && this.blinkPhase <= 0) {
         this.blinkPhase = 0.14;
@@ -516,20 +510,6 @@ export class PlayerRig {
         const tgt = this.eyeBlinkTargets[i];
         tgt.obj.scale.y = tgt.baseScaleY * sy;
       }
-    }
-
-    if (this.swingTimer > 0) {
-      this.swingTimer = Math.max(0, this.swingTimer - dt);
-      const t = 1.0 - this.swingTimer / 0.34;
-      const strike = Math.sin(t * Math.PI);
-      if (this.armL) {
-        this.armL.rotation.x = -1.65 * strike;
-        this.armL.rotation.z = -0.28 * strike;
-      }
-    } else if (this.armL) {
-      // Heroic raised right hand (screen-right in 3rd-person) holding spear diagonally ready!
-      this.armL.rotation.x = this.currentToolKey ? -0.42 + swing * 0.25 : -swing * 0.65;
-      this.armL.rotation.z = 0;
     }
 
     const night = clamp(1.0 - dayFactor * 1.4, 0, 1);
@@ -572,6 +552,12 @@ export class PlayerController {
   private curLookY = 1.75;
   private curFov = 58;
   private voxelBlocks: VoxelBlockSystem | null = null;
+  private _fwd = new THREE.Vector3();
+  private _right = new THREE.Vector3();
+  private _desired = new THREE.Vector3();
+  private _side = new THREE.Vector3();
+  private _camPos = new THREE.Vector3();
+  private _look = new THREE.Vector3();
 
   public setVoxelBlocks(vb: VoxelBlockSystem | null): void {
     this.voxelBlocks = vb;
@@ -697,15 +683,16 @@ export class PlayerController {
     this.isSprinting = sprint && inputLen > 0.15;
     const moveSpeed = (this.swimming ? 4.6 : sprint ? 10.5 : 5.4) * this.speedMult;
 
-    const forward = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
-    const right = new THREE.Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
-    const desiredDir = new THREE.Vector3()
-      .addScaledVector(right, ix)
-      .addScaledVector(forward, iy);
+    this._fwd.set(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
+    this._right.set(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
+    this._desired
+      .set(0, 0, 0)
+      .addScaledVector(this._right, ix)
+      .addScaledVector(this._fwd, iy);
 
-    if (desiredDir.lengthSq() > 0.002) {
-      desiredDir.normalize();
-      const targetYaw = Math.atan2(desiredDir.x, desiredDir.z);
+    if (this._desired.lengthSq() > 0.002) {
+      this._desired.normalize();
+      const targetYaw = Math.atan2(this._desired.x, this._desired.z);
       let delta = targetYaw - this.yaw;
       while (delta > Math.PI) delta -= Math.PI * 2;
       while (delta < -Math.PI) delta += Math.PI * 2;
@@ -731,8 +718,8 @@ export class PlayerController {
     }
 
     const mag = clamp(inputLen, 0, 1);
-    const targetVx = desiredDir.x * moveSpeed * mag;
-    const targetVz = desiredDir.z * moveSpeed * mag;
+    const targetVx = this._desired.x * moveSpeed * mag;
+    const targetVz = this._desired.z * moveSpeed * mag;
     this.velocity.x = lerp(this.velocity.x, targetVx, Math.min(1, dt * 11));
     this.velocity.z = lerp(this.velocity.z, targetVz, Math.min(1, dt * 11));
 
@@ -827,14 +814,14 @@ export class PlayerController {
     if (this.cameraPreset === 'first_person') {
       this.rig.root.visible = false;
       const eyeY = this.position.y + 1.62;
-      const desiredCam = new THREE.Vector3(this.position.x, eyeY, this.position.z);
-      const lookDir = new THREE.Vector3(
+      this._camPos.set(this.position.x, eyeY, this.position.z);
+      this._look.set(
         -Math.sin(this.camYaw) * Math.cos(this.camPitch),
         -Math.sin(this.camPitch),
         -Math.cos(this.camYaw) * Math.cos(this.camPitch)
       );
-      this.currentCamPos.lerp(desiredCam, Math.min(1, dt * 16));
-      this.currentLookAt.copy(this.currentCamPos).addScaledVector(lookDir, 12);
+      this.currentCamPos.lerp(this._camPos, Math.min(1, dt * 16));
+      this.currentLookAt.copy(this.currentCamPos).addScaledVector(this._look, 12);
       this.camera.position.copy(this.currentCamPos);
       this.camera.lookAt(this.currentLookAt);
       return;
@@ -843,23 +830,23 @@ export class PlayerController {
     this.rig.root.visible = true;
     const horizDist = Math.cos(this.camPitch) * this.camDist;
     const vertOff = Math.sin(this.camPitch) * this.camDist + this.curLookY * 0.96;
-    const sideOff = right.clone().multiplyScalar(this.curShoulderX);
+    this._side.copy(this._right).multiplyScalar(this.curShoulderX);
 
-    const desiredCam = new THREE.Vector3(
-      this.position.x + Math.sin(this.camYaw) * horizDist + sideOff.x,
+    this._camPos.set(
+      this.position.x + Math.sin(this.camYaw) * horizDist + this._side.x,
       this.position.y + vertOff,
-      this.position.z + Math.cos(this.camYaw) * horizDist + sideOff.z
+      this.position.z + Math.cos(this.camYaw) * horizDist + this._side.z
     );
-    const camFloor = getWalkableHeight(desiredCam.x, desiredCam.z).y + 1.1;
-    if (desiredCam.y < camFloor) desiredCam.y = camFloor;
+    const camFloor = getWalkableHeight(this._camPos.x, this._camPos.z).y + 1.1;
+    if (this._camPos.y < camFloor) this._camPos.y = camFloor;
 
-    const lookTarget = new THREE.Vector3(
-      this.position.x + sideOff.x * 0.6,
+    this._look.set(
+      this.position.x + this._side.x * 0.6,
       this.position.y + this.curLookY,
-      this.position.z + sideOff.z * 0.6
+      this.position.z + this._side.z * 0.6
     );
-    this.currentCamPos.lerp(desiredCam, Math.min(1, dt * 9.0));
-    this.currentLookAt.lerp(lookTarget, Math.min(1, dt * 12.5));
+    this.currentCamPos.lerp(this._camPos, Math.min(1, dt * 9.0));
+    this.currentLookAt.lerp(this._look, Math.min(1, dt * 12.5));
     this.camera.position.copy(this.currentCamPos);
     this.camera.lookAt(this.currentLookAt);
   }

@@ -90,8 +90,32 @@ async function bootstrap() {
   const prefs = loadPrefs();
   const deviceMem = (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 8;
   const cores = navigator.hardwareConcurrency || 8;
-  const veryWeakHardware = isMobile && (deviceMem <= 2 || cores <= 2);
-  const weakHardware = isMobile && cores <= 4;
+
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: !isMobile,
+    powerPreference: 'high-performance',
+  });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  // Smart GPU auto-detection: catches Xiaomi Redmi Pad / Redmi Pad SE (Mali-G57 / Adreno 610)
+  // even when they report 4-6 GB RAM and 8 CPU cores!
+  let gpuRendererStr = '';
+  try {
+    const gl = renderer.getContext();
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    gpuRendererStr = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
+  } catch {
+    gpuRendererStr = '';
+  }
+  const veryWeakGpu = /Mali-G31|Mali-G52|Mali-G57|Mali-T|PowerVR|IMG|Adreno \(TM\) [3-5]|Adreno \(TM\) 6[1-3]|SwiftShader|llvmpipe/i.test(gpuRendererStr);
+  const midMobileGpu = /Mali-G68|Mali-G7|Adreno \(TM\) 6[4-6]|Adreno \(TM\) 71/i.test(gpuRendererStr);
+  const veryWeakHardware = veryWeakGpu || (isMobile && (deviceMem <= 4 || cores <= 4));
+  const weakHardware = midMobileGpu || (isMobile && deviceMem <= 8);
   const defaultQuality: QualityId =
     prefs.quality && prefs.quality in QUALITY_PRESETS
       ? prefs.quality
@@ -134,17 +158,6 @@ async function bootstrap() {
     autoResolution: prefs.autoResolution ?? true,
   };
 
-  const renderer = new THREE.WebGLRenderer({
-    canvas,
-    antialias: !isMobile,
-    powerPreference: 'high-performance',
-  });
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-
   const scene = new THREE.Scene();
 
   const getViewportSize = () => {
@@ -157,7 +170,14 @@ async function bootstrap() {
 
   const initVp = getViewportSize();
   const camera = new THREE.PerspectiveCamera(58, initVp.w / initVp.h, 0.2, 1100);
-  const postPipeline = new PhotorealPostPipeline(renderer, scene, camera, initVp.w, initVp.h);
+  const postPipeline = new PhotorealPostPipeline(
+    renderer,
+    scene,
+    camera,
+    initVp.w,
+    initVp.h,
+    defaultQuality === 'eco_plus' || defaultQuality === 'eco'
+  );
 
   let dprScale = 1.0;
   let lastResizeW = initVp.w;
@@ -166,7 +186,7 @@ async function bootstrap() {
   const syncRendererSize = (forcePostResize = false) => {
     const { w, h } = getViewportSize();
     const preset = QUALITY_PRESETS[state.quality];
-    const minDpr = state.quality === 'eco_plus' ? 0.6 : 0.75;
+    const minDpr = state.quality === 'eco_plus' ? 0.55 : 0.72;
     const targetDpr = clamp(
       Math.min(window.devicePixelRatio || 1, preset.dprCap) * (state.autoResolution ? dprScale : 1.0),
       minDpr,
@@ -189,6 +209,7 @@ async function bootstrap() {
     const preset = QUALITY_PRESETS[q];
     dprScale = 1.0;
     renderer.shadowMap.enabled = preset.shadowsEnabled;
+    renderer.shadowMap.autoUpdate = preset.shadowsEnabled;
     sky.sunLight.castShadow = preset.shadowsEnabled;
     if (sky.sunLight.shadow.mapSize.x !== preset.shadowMapSize) {
       sky.sunLight.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
@@ -198,6 +219,14 @@ async function bootstrap() {
     state.dofEnabled = preset.dofEnabled;
     state.aoEnabled = preset.aoEnabled;
     state.godRaysEnabled = preset.godRaysEnabled;
+    const lowDetail = q === 'eco_plus' ? 1.0 : q === 'eco' ? 0.5 : 0.0;
+    terrain.setLowDetail(lowDetail);
+    water.setLowDetail(lowDetail);
+    voxelBlocks.setMaxTorchLights(q === 'eco_plus' ? 2 : q === 'eco' ? 5 : 16);
+    voxelBlocks.setShadowsEnabled(preset.shadowsEnabled);
+    tribes.setShadowsEnabled(preset.shadowsEnabled);
+    tribes.setCullDistance(q === 'eco_plus' ? 88 : q === 'eco' ? 135 : 220);
+    mp.setShadowsEnabled(preset.shadowsEnabled);
     player.rig.setQuality(q);
     syncRendererSize(true);
     savePrefs(state);
@@ -218,7 +247,7 @@ async function bootstrap() {
   };
 
   // Build world systems
-  const terrain = new TerrainSystem();
+  const terrain = new TerrainSystem(isMobile);
   scene.add(terrain.group);
 
   const sky = new SkySystem(scene, renderer);
@@ -1503,7 +1532,7 @@ async function bootstrap() {
     perfTick += dt;
     if (state.autoResolution && perfTick >= 2.5 && elapsed > 4.0) {
       perfTick = 0;
-      const minScale = state.quality === 'eco_plus' ? 0.62 : 0.72;
+      const minScale = state.quality === 'eco_plus' ? 0.55 : 0.68;
       if (fpsSmooth < 29 && dprScale > minScale) {
         dprScale = Math.max(minScale, dprScale - 0.12);
         syncRendererSize(false);

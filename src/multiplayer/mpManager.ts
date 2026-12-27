@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import Peer, { type DataConnection } from 'peerjs';
 import type { MiiConfig } from '../player/miiSystem';
 import { buildMiiInstance, makeNameplate } from '../player/miiSystem';
+import { bindHumanoidRig, animateHumanoid, type HumanoidRigRefs } from '../player/characterAnim';
+import { createBlobShadow } from '../player/blobShadow';
 import type { VoxelBlockRecord } from '../gameplay/saveManager';
 import type { PlacedBuildingRecord } from '../gameplay/craftingSystem';
 
@@ -45,15 +47,14 @@ export interface RemoteAvatar {
   mii: MiiConfig;
   group: THREE.Group;
   model: THREE.Group | null;
-  armL: THREE.Object3D | null;
-  armR: THREE.Object3D | null;
-  legL: THREE.Object3D | null;
-  legR: THREE.Object3D | null;
+  rig: HumanoidRigRefs | null;
+  blobShadow: THREE.Mesh;
   toolSocket: THREE.Group;
   currentToolKey: string | null;
   targetPos: THREE.Vector3;
   targetYaw: number;
   speedNorm: number;
+  swimming: boolean;
   swingTimer: number;
   lastSeen: number;
 }
@@ -358,43 +359,51 @@ export class MultiplayerManager {
     }
   }
 
+  private shadowsEnabled = true;
+
+  public setShadowsEnabled(on: boolean): void {
+    this.shadowsEnabled = on;
+    for (const av of this.remotePlayers.values()) {
+      av.blobShadow.visible = !on;
+      av.model?.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) {
+          c.castShadow = on;
+          c.receiveShadow = on;
+        }
+      });
+    }
+  }
+
   private upsertRemotePlayer(p: MpPlayerPacket): void {
     let av = this.remotePlayers.get(p.id);
     if (!av) {
       const g = new THREE.Group();
       const toolSocket = new THREE.Group();
       let model: THREE.Group | null = null;
-      let armL: THREE.Object3D | null = null;
-      let armR: THREE.Object3D | null = null;
-      let legL: THREE.Object3D | null = null;
-      let legR: THREE.Object3D | null = null;
+      let rig: HumanoidRigRefs | null = null;
 
       if (p.mii.mode === 'mii' && this.miiProto) {
-        model = buildMiiInstance(this.miiProto, p.mii);
+        model = buildMiiInstance(this.miiProto, p.mii, this.shadowsEnabled);
         model.scale.setScalar(1.1);
-        model.traverse((c) => {
-          if (c.name === 'Mii_Arm_L') armL = c;
-          if (c.name === 'Mii_Arm_R') armR = c;
-          if (c.name === 'Mii_Leg_L') legL = c;
-          if (c.name === 'Mii_Leg_R') legR = c;
-        });
+        rig = bindHumanoidRig(model);
       } else if (this.heroOutaProto) {
         model = this.heroOutaProto.clone(true) as THREE.Group;
         model.scale.setScalar(1.06);
-        model.traverse((c) => {
-          if (c.name === 'Outa_Arm_L') armL = c;
-          if (c.name === 'Outa_Arm_R') armR = c;
-          if (c.name === 'Outa_Leg_L') legL = c;
-          if (c.name === 'Outa_Leg_R') legR = c;
-        });
+        rig = bindHumanoidRig(model);
       }
       if (model) {
         g.add(model);
-        if (armL) {
-          toolSocket.position.set(-0.15, -0.44, -0.08);
-          (armL as THREE.Object3D).add(toolSocket);
+        const hand = rig?.forearmL ?? rig?.armL;
+        if (hand) {
+          if (rig?.forearmL) toolSocket.position.set(-0.048, -0.258, 0.032);
+          else toolSocket.position.set(-0.18, -0.49, -0.10);
+          hand.add(toolSocket);
         }
       }
+      const blobShadow = createBlobShadow(0.72, 0.88);
+      blobShadow.visible = !this.shadowsEnabled;
+      g.add(blobShadow);
+
       const plate = makeNameplate(p.name || 'Voyageur', '#8ef4ff', 'rgba(14, 34, 42, 0.80)');
       plate.position.y = 2.45;
       g.add(plate);
@@ -407,15 +416,14 @@ export class MultiplayerManager {
         mii: p.mii,
         group: g,
         model,
-        armL,
-        armR,
-        legL,
-        legR,
+        rig,
+        blobShadow,
         toolSocket,
         currentToolKey: null,
         targetPos: new THREE.Vector3(p.x, p.y, p.z),
         targetYaw: p.yaw,
         speedNorm: p.speedNorm,
+        swimming: p.swimming,
         swingTimer: 0,
         lastSeen: performance.now(),
       };
@@ -425,8 +433,9 @@ export class MultiplayerManager {
     av.targetPos.set(p.x, p.y, p.z);
     av.targetYaw = p.yaw;
     av.speedNorm = p.speedNorm;
+    av.swimming = p.swimming;
     av.lastSeen = performance.now();
-    if (p.swinging) av.swingTimer = 0.28;
+    if (p.swinging) av.swingTimer = 0.34;
 
     if (p.toolKey !== av.currentToolKey) {
       av.currentToolKey = p.toolKey;
@@ -457,7 +466,7 @@ export class MultiplayerManager {
       this.broadcast({ type: 'state', player: this.cb.getLocalPacket() });
     }
 
-    // Smoothly interpolate & animate remote players
+    // Smoothly interpolate & animate remote players with real elbow/knee/torso kinematics
     const now = performance.now();
     for (const [id, av] of this.remotePlayers.entries()) {
       if (now - av.lastSeen > 12000) {
@@ -471,15 +480,19 @@ export class MultiplayerManager {
       while (dy < -Math.PI) dy += Math.PI * 2;
       av.group.rotation.y += dy * Math.min(1, dt * 10);
 
-      const swing = Math.sin(elapsed * (3.2 + av.speedNorm * 8)) * 0.6 * av.speedNorm;
-      if (av.legL) av.legL.rotation.x = swing;
-      if (av.legR) av.legR.rotation.x = -swing;
-      if (av.armR) av.armR.rotation.x = swing * 0.7;
+      let swingProgress = 0;
       if (av.swingTimer > 0) {
         av.swingTimer = Math.max(0, av.swingTimer - dt);
-        if (av.armL) av.armL.rotation.x = -1.5 * Math.sin((av.swingTimer / 0.28) * Math.PI);
-      } else if (av.armL) {
-        av.armL.rotation.x = av.currentToolKey ? -0.4 : -swing * 0.55;
+        swingProgress = 1.0 - av.swingTimer / 0.34;
+      }
+      if (av.rig) {
+        animateHumanoid(av.rig, elapsed, {
+          speedNorm: av.speedNorm,
+          onGround: !av.swimming,
+          swimming: av.swimming,
+          swingProgress,
+          hasTool: Boolean(av.currentToolKey),
+        });
       }
     }
   }

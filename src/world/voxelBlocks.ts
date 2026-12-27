@@ -189,6 +189,27 @@ export class VoxelBlockSystem {
   private geometries = new Map<string, THREE.BufferGeometry>();
   private ghostMesh: THREE.Mesh;
   private breakOutline: THREE.LineSegments;
+  private maxTorchLights = 16;
+  private shadowsEnabled = true;
+
+  public setMaxTorchLights(max: number): void {
+    this.maxTorchLights = Math.max(0, max);
+    let idx = 0;
+    for (const l of this.torchLights.values()) {
+      l.visible = idx < this.maxTorchLights;
+      idx++;
+    }
+  }
+
+  public setShadowsEnabled(on: boolean): void {
+    this.shadowsEnabled = on;
+    for (const [id, mesh] of this.meshes.entries()) {
+      const rec = this.blocks.find((b) => b.id === id);
+      const def = rec ? BLOCK_DEF_MAP[rec.blockId] : null;
+      mesh.castShadow = Boolean(on && def && !def.transparent);
+      mesh.receiveShadow = on;
+    }
+  }
 
   constructor(scene: THREE.Scene) {
     this.group.name = 'Voxel_Blocks';
@@ -307,8 +328,8 @@ export class VoxelBlockSystem {
     const pos = this.gridToWorldCenter(rec.gx, rec.gy, rec.gz);
     mesh.position.copy(pos);
     mesh.rotation.y = rec.rotY;
-    mesh.castShadow = !def.transparent;
-    mesh.receiveShadow = true;
+    mesh.castShadow = this.shadowsEnabled && !def.transparent;
+    mesh.receiveShadow = this.shadowsEnabled;
     this.group.add(mesh);
     this.meshes.set(rec.id, mesh);
     this.blockByCell.set(this.cellKey(rec.gx, rec.gy, rec.gz), rec);
@@ -317,6 +338,7 @@ export class VoxelBlockSystem {
     if (def.hasLight) {
       const pl = new THREE.PointLight(0xffb84d, 3.6, 16, 1.5);
       pl.position.set(pos.x, pos.y + 0.35, pos.z);
+      pl.visible = this.torchLights.size < this.maxTorchLights;
       this.group.add(pl);
       this.torchLights.set(rec.id, pl);
     }

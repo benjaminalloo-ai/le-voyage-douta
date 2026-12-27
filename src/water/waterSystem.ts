@@ -89,6 +89,7 @@ interface WaterUniformSet {
   uPlayerInWater: { value: number };
   uFogColor: { value: THREE.Color };
   uFogDensity: { value: number };
+  uLowDetail: { value: number };
 }
 
 export class WaterSystem {
@@ -108,6 +109,10 @@ export class WaterSystem {
   private softMistTex: THREE.CanvasTexture;
   private foamRingTex: THREE.CanvasTexture;
   private rippleRingTex: THREE.CanvasTexture;
+
+  public setLowDetail(v: number): void {
+    for (const u of this.waterUniforms) u.uLowDetail.value = v;
+  }
 
   constructor(heightTexture: THREE.DataTexture) {
     this.group.name = 'Water_And_Waterfalls';
@@ -158,6 +163,7 @@ export class WaterSystem {
         uPlayerInWater: { value: 0 },
         uFogColor: { value: new THREE.Color(0xcde6ff) },
         uFogDensity: { value: 0.00145 },
+        uLowDetail: { value: 0 },
       };
       this.waterUniforms.push(uniforms);
 
@@ -196,6 +202,7 @@ export class WaterSystem {
           uniform float uPlayerInWater;
           uniform vec3 uFogColor;
           uniform float uFogDensity;
+          uniform float uLowDetail;
           varying vec3 vWorldPos;
 
           float sampleTerrainH(vec2 xz) {
@@ -210,18 +217,20 @@ export class WaterSystem {
             float depth = uWaterY - bedY;
             if (depth <= 0.0) discard;
 
-            // Combine downstream river flow with wind direction across 3 wave octaves
+            // Combine downstream river flow with wind direction across wave octaves
             vec2 flow = normalize(uFlowBias * 0.72 + uWindDir * 0.45);
             vec2 crossF = vec2(-flow.y, flow.x);
             float spd = 0.045 + uWindStrength * 0.032;
 
             vec2 uv1 = vWorldPos.xz * 0.072 + flow * uTime * spd;
             vec2 uv2 = vWorldPos.xz * 0.135 - crossF * uTime * (spd * 0.82) + vec2(0.37, 0.71);
-            vec2 uv3 = vWorldPos.xz * 0.240 + (flow * 0.6 - crossF * 0.6) * uTime * 0.068;
-
             vec3 n1 = texture2D(uNormalMap, uv1).rgb * 2.0 - 1.0;
             vec3 n2 = texture2D(uNormalMap, uv2).rgb * 2.0 - 1.0;
-            vec3 n3 = texture2D(uNormalMap, uv3).rgb * 2.0 - 1.0;
+            vec3 n3 = vec3(0.0);
+            if (uLowDetail < 0.75) {
+              vec2 uv3 = vWorldPos.xz * 0.240 + (flow * 0.6 - crossF * 0.6) * uTime * 0.068;
+              n3 = texture2D(uNormalMap, uv3).rgb * 2.0 - 1.0;
+            }
             vec3 n = normalize(vec3((n1.x + n2.x * 0.8 + n3.x * 0.45) * 0.34, 1.0, (n1.y + n2.y * 0.8 + n3.y * 0.45) * 0.34));
 
             // Dynamic concentric player ripple ring perturbation when wading/swimming!
@@ -240,16 +249,21 @@ export class WaterSystem {
             float fresnel = pow(1.0 - NoV, 3.3);
 
             // Real CC0 pebbled riverbed subtly refracted through crystal shallows!
-            vec2 refrUv = vWorldPos.xz * 0.25 + n.xz * (0.04 + smoothstep(0.0, 1.5, depth) * 0.10);
-            vec3 pebbleBed = texture2D(uPebbleMap, refrUv).rgb;
-
-            // Dual animated Voronoi caustics projected across shallow riverbed
-            vec2 cUvA = vWorldPos.xz * 0.16 + flow * uTime * 0.045 + n.xz * 0.18;
-            vec2 cUvB = vWorldPos.xz * 0.23 - crossF * uTime * 0.036 + vec2(0.42, 0.19) + n.zx * 0.14;
-            float cA = texture2D(uCausticsMap, cUvA).r;
-            float cB = texture2D(uCausticsMap, cUvB).r;
-            float caustics = pow(clamp(min(cA, cB) * 1.45 + (cA + cB) * 0.35, 0.0, 1.0), 1.85);
+            vec3 pebbleBed = vec3(0.24, 0.38, 0.34);
+            float caustics = 0.0;
             float causticFade = 1.0 - smoothstep(0.0, 2.8, depth);
+            if (uLowDetail < 0.75) {
+              vec2 refrUv = vWorldPos.xz * 0.25 + n.xz * (0.04 + smoothstep(0.0, 1.5, depth) * 0.10);
+              pebbleBed = texture2D(uPebbleMap, refrUv).rgb;
+              vec2 cUvA = vWorldPos.xz * 0.16 + flow * uTime * 0.045 + n.xz * 0.18;
+              vec2 cUvB = vWorldPos.xz * 0.23 - crossF * uTime * 0.036 + vec2(0.42, 0.19) + n.zx * 0.14;
+              float cA = texture2D(uCausticsMap, cUvA).r;
+              float cB = texture2D(uCausticsMap, cUvB).r;
+              caustics = pow(clamp(min(cA, cB) * 1.45 + (cA + cB) * 0.35, 0.0, 1.0), 1.85);
+            } else if (causticFade > 0.05) {
+              vec2 cUvA = vWorldPos.xz * 0.16 + flow * uTime * 0.045 + n.xz * 0.18;
+              caustics = pow(texture2D(uCausticsMap, cUvA).r, 1.5);
+            }
 
             // Beer-Lambert optical absorption: crystal aquamarine shallows -> rich emerald -> deep alpine sapphire
             vec3 shallowCol = mix(vec3(0.20, 0.76, 0.70), vec3(0.58, 0.82, 0.90), uSnowAmount * 0.65);
@@ -266,7 +280,7 @@ export class WaterSystem {
             waterCol = mix(waterCol, refrCol, bedVis * 0.82);
             waterCol += vec3(0.16, 0.30, 0.29) * caustics * causticFade * 0.34;
 
-            // Enhanced Fresnel reflection of the live sky dome + horizon cloud glow + subtle distant mountain tint!
+            // Enhanced Fresnel reflection of the live sky dome + horizon cloud glow!
             vec3 R = reflect(-V, n);
             vec3 reflSun = uSunColor * pow(max(dot(R, normalize(uSunDir)), 0.0), 18.0) * 0.55;
             vec3 skyRefl = mix(uSkyHorizon * 1.05, uSkyZenith, clamp(R.y * 1.38, 0.0, 1.0)) + reflSun;
@@ -298,7 +312,7 @@ export class WaterSystem {
         `,
       });
 
-      const geom = new THREE.PlaneGeometry(p.w, p.d, 36, 36);
+      const geom = new THREE.PlaneGeometry(p.w, p.d, 24, 24);
       geom.rotateX(-Math.PI / 2);
       const mesh = new THREE.Mesh(geom, mat);
       mesh.position.set(p.cx, p.y, p.cz);

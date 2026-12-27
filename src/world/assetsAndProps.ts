@@ -93,10 +93,16 @@ export class WorldAssets {
   private oakPositions: THREE.Vector3[] = [];
   private oakLod0Parts: THREE.InstancedMesh[] = [];
   private oakLod1Parts: THREE.InstancedMesh[] = [];
-  private scaledScatterMeshes: { mesh: THREE.InstancedMesh; maxCount: number; tier: 'decor' | 'micro' }[] = [];
+  private scaledScatterMeshes: { mesh: THREE.InstancedMesh; maxCount: number; tier: 'decor' | 'micro' | 'tree' }[] = [];
   private lastDecorScale = -1;
+  private lastTreeScale = -1;
+  private lastOakUpdateX = 1e9;
+  private lastOakUpdateZ = 1e9;
+  private lastLodDist = -1;
+  private lastViewDist = -1;
 
   private campfireLight: THREE.PointLight | null = null;
+  private heroCryLights: THREE.PointLight[] = [];
   private emberPoints: THREE.Points | null = null;
   private emberSeeds: Float32Array | null = null;
   private campfirePos = new THREE.Vector3(24, 0, 18);
@@ -629,6 +635,8 @@ export class WorldAssets {
       [-66, 26, 1.08, 0.5],
     ];
     for (const [px, pz, sc, ry] of palmSpots) {
+      const pwY = getWaterSurfaceHeight(px, pz);
+      if (pwY !== null && getTerrainHeight(px, pz) < pwY + 0.18) continue;
       placeStatic('jungle_palm', px, pz, ry, sc, -0.22, true);
       this.colliders.push({ x: px, z: pz, r: 0.45 * sc });
     }
@@ -689,6 +697,7 @@ export class WorldAssets {
       const cl = new THREE.PointLight(0x28c8ff, 2.4, 9.5, 1.8);
       cl.position.set(cx, cy + 1.0, cz);
       this.group.add(cl);
+      this.heroCryLights.push(cl);
       this.harvestNodes.push({ id: `hero_cry_${i}`, resource: 'crystal', x: cx, y: cy, z: cz, baseQty: 2, cooldownUntil: 0, visualGroup: cg });
     }
 
@@ -1106,12 +1115,22 @@ export class WorldAssets {
       if (mats.length === 0) return;
       const parts = loaded.get(key);
       if (!parts) return;
-      const tier: 'decor' | 'micro' | null =
+      const tier: 'decor' | 'micro' | 'tree' | null =
         key === 'river_pebbles' || key === 'mushroom_cluster' || key === 'shelf_mushrooms'
           ? 'micro'
           : key === 'fern' || key === 'bush' || key === 'berry_bush' || key === 'reeds'
             ? 'decor'
-            : null;
+            : key === 'pine' ||
+                key === 'birch' ||
+                key === 'willow' ||
+                key === 'autumn_maple' ||
+                key === 'cypress' ||
+                key === 'boulder_1' ||
+                key === 'boulder_2' ||
+                key === 'stump' ||
+                key === 'fallen_log'
+              ? 'tree'
+              : null;
       for (const p of parts) {
         const im = new THREE.InstancedMesh(p.geometry, p.material, mats.length);
         for (let i = 0; i < mats.length; i++) im.setMatrixAt(i, mats[i]);
@@ -1452,16 +1471,27 @@ export class WorldAssets {
       'ph_sorrel_shrub',
       'ph_wild_shrub',
     ]);
+    const treeKeys = new Set([
+      'mountain_cedar',
+      'ph_boulder_mossy',
+      'ph_rock_layered',
+      'ph_moss_stump',
+      'ph_dead_trunk',
+      'sakura_tree',
+      'bamboo_grove',
+    ]);
     for (const [key, mats] of buckets.entries()) {
       if (mats.length === 0) continue;
       const parts = loaded.get(key);
       if (!parts) continue;
       const cast = castKeys.has(key);
-      const tier: 'decor' | 'micro' | null = microKeys.has(key)
+      const tier: 'decor' | 'micro' | 'tree' | null = microKeys.has(key)
         ? 'micro'
         : decorKeys.has(key)
           ? 'decor'
-          : null;
+          : treeKeys.has(key)
+            ? 'tree'
+            : null;
       for (const p of parts) {
         const im = new THREE.InstancedMesh(p.geometry, p.material, mats.length);
         for (let i = 0; i < mats.length; i++) im.setMatrixAt(i, mats[i]);
@@ -1793,15 +1823,24 @@ export class WorldAssets {
       fm.count = Math.min(fm.instanceMatrix.count, halfFlowers);
     }
 
-    if (quality.decorScale !== this.lastDecorScale) {
+    if (quality.decorScale !== this.lastDecorScale || quality.treeScale !== this.lastTreeScale) {
       this.lastDecorScale = quality.decorScale;
+      this.lastTreeScale = quality.treeScale;
       const ds = quality.decorScale;
+      const ts = quality.treeScale;
       const hideMicro = ds < 0.5;
+      for (let i = 0; i < this.heroCryLights.length; i++) {
+        this.heroCryLights[i].visible = ds >= 0.1 || i === 0;
+      }
       for (let i = 0; i < this.scaledScatterMeshes.length; i++) {
         const entry = this.scaledScatterMeshes[i];
         if (entry.tier === 'micro') {
           entry.mesh.visible = !hideMicro;
           entry.mesh.count = hideMicro ? 0 : entry.maxCount;
+        } else if (entry.tier === 'tree') {
+          const target = ts >= 0.99 ? entry.maxCount : Math.max(4, Math.round(entry.maxCount * ts));
+          entry.mesh.visible = target > 0;
+          entry.mesh.count = target;
         } else {
           const target = ds >= 0.99 ? entry.maxCount : Math.max(2, Math.round(entry.maxCount * ds));
           entry.mesh.visible = target > 0;
@@ -1831,11 +1870,12 @@ export class WorldAssets {
       attr.needsUpdate = true;
     }
 
-    // Subtle floating glow animation on POI cairn crystals
+    // Subtle floating glow animation on POI cairn crystals (anchored to baseY — zero drift!)
     for (let i = 0; i < this.cairnGems.length; i++) {
       const g = this.cairnGems[i];
+      if (g.userData.baseY === undefined) g.userData.baseY = g.position.y;
       g.rotation.y = elapsed * 1.1 + i;
-      g.position.y += Math.sin(elapsed * 2.2 + i) * 0.0012;
+      g.position.y = (g.userData.baseY as number) + Math.sin(elapsed * 2.2 + i) * 0.08;
     }
 
     // Update harvest/build burst particle physics
@@ -1867,31 +1907,42 @@ export class WorldAssets {
       n.visualGroup.visible = ready;
     }
 
-    // Dynamic Oak LOD0 / LOD1 distance swap!
-    const lodSq = quality.lodDistance * quality.lodDistance;
-    const viewSq = (quality.viewDistance + 60) * (quality.viewDistance + 60);
-    let c0 = 0;
-    let c1 = 0;
-    for (let i = 0; i < this.oakPositions.length; i++) {
-      const p = this.oakPositions[i];
-      const dx = p.x - playerPos.x;
-      const dz = p.z - playerPos.z;
-      const dSq = dx * dx + dz * dz;
-      if (dSq <= lodSq) {
-        for (const im of this.oakLod0Parts) im.setMatrixAt(c0, this.oakMatrices[i]);
-        c0++;
-      } else if (dSq <= viewSq) {
-        for (const im of this.oakLod1Parts) im.setMatrixAt(c1, this.oakMatrices[i]);
-        c1++;
+    // Dynamic Oak LOD0 / LOD1 swap — ONLY re-upload GPU instance matrices when moved > 6m or LOD/treeScale changed!
+    const movedSq =
+      (playerPos.x - this.lastOakUpdateX) * (playerPos.x - this.lastOakUpdateX) +
+      (playerPos.z - this.lastOakUpdateZ) * (playerPos.z - this.lastOakUpdateZ);
+    if (movedSq > 36 || quality.lodDistance !== this.lastLodDist || quality.viewDistance !== this.lastViewDist) {
+      this.lastOakUpdateX = playerPos.x;
+      this.lastOakUpdateZ = playerPos.z;
+      this.lastLodDist = quality.lodDistance;
+      this.lastViewDist = quality.viewDistance;
+
+      const lodSq = quality.lodDistance * quality.lodDistance;
+      const viewSq = (quality.viewDistance + 60) * (quality.viewDistance + 60);
+      const oakStep = quality.treeScale < 0.4 ? 3 : quality.treeScale < 0.8 ? 2 : 1;
+      let c0 = 0;
+      let c1 = 0;
+      for (let i = 0; i < this.oakPositions.length; i++) {
+        const p = this.oakPositions[i];
+        const dx = p.x - playerPos.x;
+        const dz = p.z - playerPos.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq <= lodSq) {
+          for (const im of this.oakLod0Parts) im.setMatrixAt(c0, this.oakMatrices[i]);
+          c0++;
+        } else if (dSq <= viewSq && (i < 16 || i % oakStep === 0)) {
+          for (const im of this.oakLod1Parts) im.setMatrixAt(c1, this.oakMatrices[i]);
+          c1++;
+        }
       }
-    }
-    for (const im of this.oakLod0Parts) {
-      im.count = c0;
-      im.instanceMatrix.needsUpdate = true;
-    }
-    for (const im of this.oakLod1Parts) {
-      im.count = c1;
-      im.instanceMatrix.needsUpdate = true;
+      for (const im of this.oakLod0Parts) {
+        im.count = c0;
+        im.instanceMatrix.needsUpdate = true;
+      }
+      for (const im of this.oakLod1Parts) {
+        im.count = c1;
+        im.instanceMatrix.needsUpdate = true;
+      }
     }
   }
 }

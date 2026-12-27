@@ -89,7 +89,7 @@ const JUNGLE_GRADE_AND_RAYS_SHADER = {
 export class PhotorealPostPipeline {
   public readonly supported: boolean;
   public readonly composer: EffectComposer;
-  public readonly gtaoPass: GTAOPass | null = null;
+  public gtaoPass: GTAOPass | null = null;
   public readonly bloomPass: UnrealBloomPass;
   public readonly godRaysPass: ShaderPass;
   public readonly outputPass: OutputPass;
@@ -97,17 +97,22 @@ export class PhotorealPostPipeline {
   private tmpSunWorld = new THREE.Vector3();
   private tmpCamFwd = new THREE.Vector3();
   private tmpNdc = new THREE.Vector3();
+  private curW = 1;
+  private curH = 1;
 
   constructor(
     private renderer: THREE.WebGLRenderer,
     private scene: THREE.Scene,
-    camera: THREE.PerspectiveCamera,
+    private camera: THREE.PerspectiveCamera,
     width: number,
-    height: number
+    height: number,
+    deferGtao = false
   ) {
     this.supported = renderer.capabilities.isWebGL2;
+    this.curW = Math.max(1, width);
+    this.curH = Math.max(1, height);
 
-    const rt = new THREE.WebGLRenderTarget(Math.max(1, width), Math.max(1, height), {
+    const rt = new THREE.WebGLRenderTarget(this.curW, this.curH, {
       type: this.supported ? THREE.HalfFloatType : THREE.UnsignedByteType,
       format: THREE.RGBAFormat,
       minFilter: THREE.LinearFilter,
@@ -118,38 +123,12 @@ export class PhotorealPostPipeline {
     this.composer = new EffectComposer(renderer, rt);
     this.composer.addPass(new RenderPass(scene, camera));
 
-    if (this.supported) {
-      try {
-        const gtao = new GTAOPass(scene, camera, width, height);
-        gtao.output = GTAOPass.OUTPUT.Default;
-        gtao.blendIntensity = 0.52;
-        gtao.updateGtaoMaterial({
-          radius: 0.55,
-          distanceExponent: 1.45,
-          thickness: 1.25,
-          scale: 1.0,
-          samples: 12,
-          distanceFallOff: 0.85,
-          screenSpaceRadius: false,
-        });
-        gtao.updatePdMaterial({
-          lumaPhi: 10.0,
-          depthPhi: 2.0,
-          normalPhi: 3.0,
-          radius: 5.0,
-          radiusExponent: 1.2,
-          rings: 2,
-          samples: 8,
-        });
-        this.composer.addPass(gtao);
-        this.gtaoPass = gtao;
-      } catch (e) {
-        console.warn('GTAOPass unavailable:', e);
-      }
+    if (this.supported && !deferGtao) {
+      this.ensureGtaoPass();
     }
 
     // Lush bloom tuned so glowing azure crystals, golden mushrooms & sunbeams radiate softly!
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(Math.max(1, width), Math.max(1, height)), 0.24, 0.48, 0.80);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(this.curW, this.curH), 0.24, 0.48, 0.80);
     this.composer.addPass(this.bloomPass);
 
     this.godRaysPass = new ShaderPass(JUNGLE_GRADE_AND_RAYS_SHADER);
@@ -159,9 +138,43 @@ export class PhotorealPostPipeline {
     this.composer.addPass(this.outputPass);
   }
 
+  private ensureGtaoPass(): void {
+    if (!this.supported || this.gtaoPass) return;
+    try {
+      const gtao = new GTAOPass(this.scene, this.camera, this.curW, this.curH);
+      gtao.output = GTAOPass.OUTPUT.Default;
+      gtao.blendIntensity = 0.52;
+      gtao.updateGtaoMaterial({
+        radius: 0.55,
+        distanceExponent: 1.45,
+        thickness: 1.25,
+        scale: 1.0,
+        samples: 12,
+        distanceFallOff: 0.85,
+        screenSpaceRadius: false,
+      });
+      gtao.updatePdMaterial({
+        lumaPhi: 10.0,
+        depthPhi: 2.0,
+        normalPhi: 3.0,
+        radius: 5.0,
+        radiusExponent: 1.2,
+        rings: 2,
+        samples: 8,
+      });
+      // Insert right after RenderPass (index 1) so AO runs before Bloom & Grade
+      this.composer.insertPass(gtao, 1);
+      this.gtaoPass = gtao;
+    } catch (e) {
+      console.warn('GTAOPass unavailable:', e);
+    }
+  }
+
   public resize(width: number, height: number): void {
     const w = Math.max(1, width);
     const h = Math.max(1, height);
+    this.curW = w;
+    this.curH = h;
     const dpr = this.renderer.getPixelRatio();
     this.composer.setPixelRatio(dpr);
     this.composer.setSize(w, h);
@@ -186,15 +199,15 @@ export class PhotorealPostPipeline {
       bypassComposer?: boolean;
     }
   ): void {
-    if (opts.bypassComposer) {
+    // True direct hardware render in BOTH Eco+ and Eco modes (avoids HalfFloat HDR composer fillrate!)
+    if (opts.bypassComposer || opts.directFallback) {
       this.renderer.render(this.scene, camera);
       return;
     }
-    if (opts.directFallback) {
-      this.composer.render();
-      return;
-    }
 
+    if (opts.aoEnabled && !this.gtaoPass) {
+      this.ensureGtaoPass();
+    }
     if (this.gtaoPass) this.gtaoPass.enabled = opts.aoEnabled;
     this.bloomPass.enabled = opts.bloomEnabled;
     this.godRaysPass.uniforms.uDayFactor.value = dayFactor;

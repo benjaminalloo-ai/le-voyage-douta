@@ -86,42 +86,45 @@ export interface QualityPreset {
   lodDistance: number;
   viewDistance: number;
   decorScale: number;
+  treeScale: number;
 }
 
 export const QUALITY_PRESETS: Record<QualityId, QualityPreset> = {
   eco_plus: {
     label: 'Éco +',
-    dprCap: 0.9,
+    dprCap: 0.8,
     shadowMapSize: 256,
     shadowsEnabled: false,
     dofEnabled: false,
     aoEnabled: false,
     bloomEnabled: false,
     godRaysEnabled: false,
-    grassCount: 1100,
-    flowerCount: 180,
-    particleScale: 0.25,
+    grassCount: 650,
+    flowerCount: 120,
+    particleScale: 0.2,
     fogDensityMult: 1.55,
-    lodDistance: 38,
-    viewDistance: 210,
-    decorScale: 0.16,
+    lodDistance: 22,
+    viewDistance: 155,
+    decorScale: 0.04,
+    treeScale: 0.25,
   },
   eco: {
     label: 'Éco',
-    dprCap: 1.25,
+    dprCap: 1.05,
     shadowMapSize: 512,
     shadowsEnabled: false,
     dofEnabled: false,
     aoEnabled: false,
     bloomEnabled: false,
     godRaysEnabled: false,
-    grassCount: 3400,
-    flowerCount: 700,
-    particleScale: 0.55,
-    fogDensityMult: 1.22,
-    lodDistance: 72,
-    viewDistance: 330,
-    decorScale: 1.0,
+    grassCount: 2200,
+    flowerCount: 420,
+    particleScale: 0.45,
+    fogDensityMult: 1.25,
+    lodDistance: 52,
+    viewDistance: 260,
+    decorScale: 0.45,
+    treeScale: 0.68,
   },
   balanced: {
     label: 'Moyenne',
@@ -139,6 +142,7 @@ export const QUALITY_PRESETS: Record<QualityId, QualityPreset> = {
     lodDistance: 112,
     viewDistance: 480,
     decorScale: 1.0,
+    treeScale: 1.0,
   },
   ultra: {
     label: 'Élevée',
@@ -156,6 +160,7 @@ export const QUALITY_PRESETS: Record<QualityId, QualityPreset> = {
     lodDistance: 155,
     viewDistance: 600,
     decorScale: 1.0,
+    treeScale: 1.0,
   },
 };
 
