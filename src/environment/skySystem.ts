@@ -278,34 +278,34 @@ export class SkySystem {
 
     // Base sky palette blended cleanly for time of day
     const zNight = new THREE.Color(0x0b1730);
-    const zDay = new THREE.Color(state.season === 'winter' ? 0x5c8dc4 : 0x2a76dc);
+    const zDay = new THREE.Color(state.season === 'winter' ? 0x5c8dc4 : 0x3b8682);
     const zSunset = new THREE.Color(0x4b589c);
 
     const hNight = new THREE.Color(0x182b4a);
-    const hDay = new THREE.Color(state.season === 'winter' ? 0xd8e6f4 : state.season === 'autumn' ? 0xf2dfc8 : 0xc8e3ff);
-    const hSunset = new THREE.Color(0xf69e68);
+    const hDay = new THREE.Color(state.season === 'winter' ? 0xd8e6f4 : state.season === 'autumn' ? 0xeed9b4 : 0xbdd7b8);
+    const hSunset = new THREE.Color(0xf6a964);
 
-    const sDay = new THREE.Color(0xfff1cf);
+    const sDay = new THREE.Color(0xffebc2);
     const sSunset = new THREE.Color(0xff964a);
 
     this.colors.zenith.copy(zNight).lerp(zDay, dayF).lerp(zSunset, sunsetF * 0.65);
     this.colors.horizon.copy(hNight).lerp(hDay, dayF).lerp(hSunset, sunsetF * 0.88);
     this.colors.sunColor.copy(sDay).lerp(sSunset, sunsetF);
 
-    // Weather cloud cover & atmosphere damping
-    let cloudTarget = 0.36;
-    let fogBase = 0.00178;
+    // Weather cloud cover & lush sunlit jungle mist density
+    let cloudTarget = 0.34;
+    let fogBase = 0.00285;
     if (state.weather === 'breeze') {
       cloudTarget = 0.56;
-      fogBase = 0.00192;
+      fogBase = 0.0031;
     } else if (state.weather === 'fog') {
       cloudTarget = 0.72;
-      fogBase = 0.0044;
+      fogBase = 0.0052;
       this.colors.zenith.lerp(this.colors.horizon, 0.58);
     } else if (state.weather === 'rain') {
       cloudTarget = 0.90;
-      fogBase = 0.0031;
-      const rainGray = new THREE.Color(0x6e8094).multiplyScalar(0.35 + dayF * 0.7);
+      fogBase = 0.0038;
+      const rainGray = new THREE.Color(0x5f7872).multiplyScalar(0.35 + dayF * 0.7);
       this.colors.zenith.lerp(rainGray, 0.62);
       this.colors.horizon.lerp(rainGray, 0.50);
     }

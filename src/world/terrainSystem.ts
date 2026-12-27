@@ -28,6 +28,7 @@ export interface TerrainUniforms {
   uGrassRough: { value: THREE.Texture };
   uPebbleRough: { value: THREE.Texture };
   uCliffRough: { value: THREE.Texture };
+  uDirtMap: { value: THREE.Texture };
 }
 
 export class TerrainSystem {
@@ -53,6 +54,7 @@ export class TerrainSystem {
     const forestMap = prepTex('./textures/cc0_forest_albedo.jpg', true);
     const pebbleMap = prepTex('./textures/cc0_pebbles_albedo.jpg', true);
     const cliffMap = prepTex('./textures/cc0_cliff_albedo.jpg', true);
+    const dirtMap = prepTex('./textures/cc0_dirt_trail_albedo.jpg', true);
     const grassNormal = prepTex('./textures/cc0_grass_normal.jpg', false);
     const pebbleNormal = prepTex('./textures/cc0_pebbles_normal.jpg', false);
     const cliffNormal = prepTex('./textures/cc0_cliff_normal.jpg', false);
@@ -75,6 +77,7 @@ export class TerrainSystem {
       uGrassRough: { value: grassRough },
       uPebbleRough: { value: pebbleRough },
       uCliffRough: { value: cliffRough },
+      uDirtMap: { value: dirtMap },
     };
 
     this.material = new THREE.MeshStandardMaterial({
@@ -99,6 +102,7 @@ export class TerrainSystem {
       shader.uniforms.uGrassRough = this.uniforms.uGrassRough;
       shader.uniforms.uPebbleRough = this.uniforms.uPebbleRough;
       shader.uniforms.uCliffRough = this.uniforms.uCliffRough;
+      shader.uniforms.uDirtMap = this.uniforms.uDirtMap;
 
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -136,6 +140,7 @@ export class TerrainSystem {
            uniform sampler2D uGrassRough;
            uniform sampler2D uPebbleRough;
            uniform sampler2D uCliffRough;
+           uniform sampler2D uDirtMap;
            varying vec3 vTerrainWorldPos;
            varying vec3 vTerrainWorldNormal;
            varying vec3 vBiomeMask;`
@@ -150,6 +155,7 @@ export class TerrainSystem {
            vec3 grassTex  = mix(texture2D(uGrassMap, uvNear).rgb, texture2D(uGrassMap, uvFar).rgb, 0.42);
            vec3 forestTex = mix(texture2D(uForestMap, uvNear * 1.15).rgb, texture2D(uForestMap, uvFar).rgb, 0.38);
            vec3 pebbleTex = texture2D(uPebbleMap, vTerrainWorldPos.xz * 0.24).rgb;
+           vec3 dirtTex   = mix(texture2D(uDirtMap, vTerrainWorldPos.xz * 0.20).rgb, texture2D(uDirtMap, vTerrainWorldPos.xz * 0.08).rgb, 0.35);
 
            vec3 cliffTop  = texture2D(uCliffMap, vTerrainWorldPos.xz * 0.075).rgb;
            vec3 cliffSide = texture2D(uCliffMap, vec2(vTerrainWorldPos.x * 0.7 + vTerrainWorldPos.z * 0.7, vTerrainWorldPos.y * 1.15) * 0.085).rgb;
@@ -158,10 +164,10 @@ export class TerrainSystem {
            float bankW   = vBiomeMask.y;
            float pathW   = vBiomeMask.z;
 
-           vec3 groundCol = mix(forestTex * 1.18, grassTex * 1.30, meadowW);
-           groundCol = mix(groundCol, pebbleTex * 1.06, bankW);
-           groundCol = mix(groundCol, mix(forestTex, pebbleTex, 0.35) * vec3(1.22, 1.02, 0.72), pathW * 0.62);
-           vec3 lushTint = mix(vec3(0.92, 1.0, 0.88), diffuseColor.rgb * 1.85, 0.50);
+           vec3 groundCol = mix(forestTex * 1.04, grassTex * 1.14, meadowW);
+           groundCol = mix(groundCol, pebbleTex * 1.02, bankW);
+           groundCol = mix(groundCol, dirtTex * vec3(1.22, 1.04, 0.76), smoothstep(0.05, 0.65, pathW) * 0.90);
+           vec3 lushTint = mix(vec3(0.88, 1.02, 0.82), diffuseColor.rgb * 1.72, 0.46);
            diffuseColor.rgb = groundCol * lushTint;
 
            float slope = 1.0 - clamp(vTerrainWorldNormal.y, 0.0, 1.0);

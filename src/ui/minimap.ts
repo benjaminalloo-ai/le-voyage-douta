@@ -4,37 +4,52 @@ import type { AnimalEntity, EnemyTribe, VillagerEntity } from '../gameplay/tribe
 import { RECIPE_MAP } from '../core/craftingData';
 
 /**
- * Crisp GTA-style rotating/north-up radar minimap!
- * Pre-renders the 1 km² valley terrain, rivers, lakes & exploration paths onto an offscreen canvas once,
- * then overlays live player chevron, buildings, crates, villagers, wildlife & enemy tribe HQs/raiders.
- * Click/tap or press M to expand into full tactical view.
+ * V6 Antique Parchment Compass Rose Minimap (matching target adventure aesthetic!):
+ * Pre-renders the 1 km² terrain in weathered sepia-parchment cartography tones,
+ * masks it seamlessly under the carved wood/stone compass_frame.png bezel (N/E/S/O),
+ * and overlays live player chevron, buildings, gold crates, wildlife, villagers & rival tribe diamonds.
+ * Includes a dynamic quest objective strip directly underneath.
  */
 export class GtaMinimap {
   public readonly container: HTMLElement;
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private terrainCanvas: HTMLCanvasElement;
+  private objectiveEl: HTMLElement;
   private expanded = false;
 
   constructor(parent: HTMLElement) {
     this.container = document.createElement('div');
-    this.container.className = 'gta-minimap';
+    this.container.className = 'gta-minimap parchment-compass';
     this.container.id = 'gta-minimap';
     this.container.title = 'Carte tactique (M)';
 
     this.canvas = document.createElement('canvas');
     this.canvas.width = 240;
     this.canvas.height = 240;
-    this.container.appendChild(this.canvas);
+    const dialWrap = document.createElement('div');
+    dialWrap.className = 'mm-dial-wrap';
+    dialWrap.appendChild(this.canvas);
+    this.container.appendChild(dialWrap);
     this.ctx = this.canvas.getContext('2d')!;
 
-    const label = document.createElement('div');
-    label.className = 'mm-n';
-    label.textContent = 'N';
-    this.container.appendChild(label);
+    // Antique hand-painted compass bezel image with transparent window!
+    const bezel = document.createElement('img');
+    bezel.className = 'mm-bezel';
+    bezel.src = './icons/compass_frame.png';
+    bezel.alt = '';
+    bezel.draggable = false;
+    this.container.appendChild(bezel);
 
+    // Quest objective strip docked directly below the compass rose (just like reference image!)
+    this.objectiveEl = document.createElement('div');
+    this.objectiveEl.className = 'quest-strip';
+    this.objectiveEl.id = 'quest-strip';
+    this.objectiveEl.innerHTML = `<span class="q-diamond">◆</span> <span id="quest-text">Explorer la Forêt Ancienne</span>`;
     parent.appendChild(this.container);
-    this.terrainCanvas = this.bakeTerrainCanvas(256);
+    parent.appendChild(this.objectiveEl);
+
+    this.terrainCanvas = this.bakeParchmentTerrain(256);
 
     this.container.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -42,12 +57,17 @@ export class GtaMinimap {
     });
   }
 
+  public setObjective(text: string): void {
+    const span = this.objectiveEl.querySelector('#quest-text');
+    if (span && span.textContent !== text) span.textContent = text;
+  }
+
   public toggleExpand(): void {
     this.expanded = !this.expanded;
     this.container.classList.toggle('expanded', this.expanded);
   }
 
-  private bakeTerrainCanvas(res: number): HTMLCanvasElement {
+  private bakeParchmentTerrain(res: number): HTMLCanvasElement {
     const c = document.createElement('canvas');
     c.width = res;
     c.height = res;
@@ -60,24 +80,27 @@ export class GtaMinimap {
         const h = getTerrainHeight(x, z);
         const wy = getWaterSurfaceHeight(x, z);
         const p = getPathFactor(x, z);
-        let r = 56;
-        let g = 92;
-        let b = 52;
+        let r = 166;
+        let g = 136;
+        let b = 98;
         if (wy !== null && h < wy) {
+          // Muted antique teal-sepia water
           const depth = Math.min(1, (wy - h) / 3.5);
-          r = 40 - depth * 18;
-          g = 126 - depth * 36;
-          b = 158 - depth * 18;
+          r = Math.round(112 - depth * 28);
+          g = Math.round(126 - depth * 22);
+          b = Math.round(114 - depth * 12);
         } else {
+          // Hand-drawn sepia elevation shading + warm parchment trail lines
           const elev = Math.min(1, Math.max(0, (h - 2) / 34));
-          r = Math.round(58 + elev * 72 + p * 68);
-          g = Math.round(98 + elev * 46 + p * 36);
-          b = Math.round(52 + elev * 44 + p * 12);
+          const contour = Math.sin(h * 1.45) > 0.88 ? -16 : 0;
+          r = Math.round(176 - elev * 38 + p * 34 + contour);
+          g = Math.round(145 - elev * 34 + p * 26 + contour);
+          b = Math.round(104 - elev * 26 + p * 12 + contour);
         }
         const idx = (j * res + i) * 4;
-        img.data[idx] = r;
-        img.data[idx + 1] = g;
-        img.data[idx + 2] = b;
+        img.data[idx] = Math.max(0, Math.min(255, r));
+        img.data[idx + 1] = Math.max(0, Math.min(255, g));
+        img.data[idx + 2] = Math.max(0, Math.min(255, b));
         img.data[idx + 3] = 255;
       }
     }
@@ -100,44 +123,34 @@ export class GtaMinimap {
     const ctx = this.ctx;
     ctx.clearRect(0, 0, w, h);
 
-    // Zoomed radar around player (small mode) vs wide tactical map (expanded)
-    const spanMeters = this.expanded ? 420 : 175;
+    const spanMeters = this.expanded ? 420 : 185;
     const half = spanMeters * 0.5;
     const toMap = (wx: number, wz: number): [number, number] => [
       ((wx - (px - half)) / spanMeters) * w,
       ((wz - (pz - half)) / spanMeters) * h,
     ];
 
-    // Blit pre-baked terrain slice cleanly
     const sx = ((px - half + WORLD_HALF) / WORLD_SIZE) * this.terrainCanvas.width;
     const sy = ((pz - half + WORLD_HALF) / WORLD_SIZE) * this.terrainCanvas.height;
     const sw = (spanMeters / WORLD_SIZE) * this.terrainCanvas.width;
-    ctx.fillStyle = '#1b2c2a';
+    ctx.fillStyle = '#9c7f5a';
     ctx.fillRect(0, 0, w, h);
     ctx.drawImage(this.terrainCanvas, sx, sy, sw, sw, 0, 0, w, h);
 
-    // Soft tactical grid
-    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h);
-    ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2);
-    ctx.stroke();
-
-    // Friendly buildings & storage crates
+    // Friendly buildings & crates (inked wood & gold)
     for (const b of buildings) {
       const [bx, bz] = toMap(b.x, b.z);
       const isCrate = RECIPE_MAP[b.recipeId]?.isStorageCrate;
-      ctx.fillStyle = isCrate ? '#f5c758' : '#4ce3a8';
-      ctx.strokeStyle = '#0e1e18';
-      ctx.lineWidth = 1.6;
-      const sz = isCrate ? 6 : 8;
+      ctx.fillStyle = isCrate ? '#f5c758' : '#32966d';
+      ctx.strokeStyle = '#382516';
+      ctx.lineWidth = 1.8;
+      const sz = isCrate ? 7 : 9;
       ctx.fillRect(bx - sz / 2, bz - sz / 2, sz, sz);
       ctx.strokeRect(bx - sz / 2, bz - sz / 2, sz, sz);
     }
 
-    // Wildlife dots
-    ctx.fillStyle = 'rgba(255, 206, 128, 0.78)';
+    // Wildlife inked sepia dots
+    ctx.fillStyle = 'rgba(84, 52, 24, 0.72)';
     for (const a of animals) {
       const [ax, az] = toMap(a.x, a.z);
       if (ax < 0 || ax > w || az < 0 || az > h) continue;
@@ -146,29 +159,37 @@ export class GtaMinimap {
       ctx.fill();
     }
 
-    // Friendly & enemy villagers
+    // Friendly (azure-emerald) & enemy (crimson) villagers
     for (const v of villagers) {
       const [vx, vz] = toMap(v.x, v.z);
       if (vx < 0 || vx > w || vz < 0 || vz > h) continue;
-      ctx.fillStyle = v.tribeId === 0 ? '#55e0ff' : '#ff4c5e';
+      ctx.fillStyle = v.tribeId === 0 ? '#2eb8e6' : '#d63344';
+      ctx.strokeStyle = '#2d1c10';
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.arc(vx, vz, v.tribeId === 0 ? 4.2 : 4.8, 0, Math.PI * 2);
+      ctx.arc(vx, vz, v.tribeId === 0 ? 4.4 : 5.0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
     }
 
-    // Enemy Tribe HQs — always pinned to bezel if off-screen so player can track objective!
-    const pulse = 1.0 + Math.sin(elapsed * 5.0) * 0.25;
+    // Enemy Tribe HQs pinned inside circular dial bezel!
+    const pulse = 1.0 + Math.sin(elapsed * 5.0) * 0.22;
+    const maxR = w * 0.41;
     for (const t of enemyTribes) {
       if (!t.alive) continue;
       let [ex, ez] = toMap(t.hqX, t.hqZ);
-      const pad = 12;
-      ex = Math.max(pad, Math.min(w - pad, ex));
-      ez = Math.max(pad, Math.min(h - pad, ez));
+      const dx = ex - w / 2;
+      const dy = ez - h / 2;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) {
+        ex = w / 2 + (dx / dist) * maxR;
+        ez = h / 2 + (dy / dist) * maxR;
+      }
       ctx.fillStyle = t.color;
-      ctx.strokeStyle = '#ffffff';
+      ctx.strokeStyle = '#fff3d4';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      const r = 7 * pulse;
+      const r = 7.2 * pulse;
       ctx.moveTo(ex, ez - r);
       ctx.lineTo(ex + r, ez);
       ctx.lineTo(ex, ez + r);
@@ -178,19 +199,18 @@ export class GtaMinimap {
       ctx.stroke();
     }
 
-    // Outa player chevron centered facing yaw
+    // Crisp sky-blue player arrow centered facing yaw (exact match to target image!)
     ctx.save();
     ctx.translate(w / 2, h / 2);
-    // +Z is down on map canvas, +X is right -> heading angle = atan2(dx, dz) => rotate by -playerYaw + PI
     ctx.rotate(-playerYaw + Math.PI);
-    ctx.fillStyle = '#ffe078';
-    ctx.strokeStyle = '#18241d';
-    ctx.lineWidth = 2;
+    ctx.fillStyle = '#99ccff';
+    ctx.strokeStyle = '#241a10';
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.moveTo(0, -10);
-    ctx.lineTo(7, 8);
-    ctx.lineTo(0, 4);
-    ctx.lineTo(-7, 8);
+    ctx.moveTo(0, -13);
+    ctx.lineTo(9, 10);
+    ctx.lineTo(0, 5);
+    ctx.lineTo(-9, 10);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();

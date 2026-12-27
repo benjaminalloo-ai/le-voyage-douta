@@ -6,12 +6,20 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
-const GOD_RAYS_SHADER = {
+/**
+ * V6 Combined Volumetric God Rays + Cinematic Jungle Color Grading Image Filter:
+ * - Screen-space radial solar shafts
+ * - Emerald-teal shadow lift + warm sun-kissed golden highlights (split-toning)
+ * - Subtle vibrance boost & gentle S-curve micro-contrast
+ * - Soft organic lens vignette framing the forest trail!
+ */
+const JUNGLE_GRADE_AND_RAYS_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uSunScreenPos: { value: new THREE.Vector2(0.5, 0.72) },
-    uSunColor: { value: new THREE.Color(0xffe6b0) },
+    uSunColor: { value: new THREE.Color(0xffe6a6) },
     uIntensity: { value: 0.0 },
+    uDayFactor: { value: 1.0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -25,14 +33,16 @@ const GOD_RAYS_SHADER = {
     uniform vec2 uSunScreenPos;
     uniform vec3 uSunColor;
     uniform float uIntensity;
+    uniform float uDayFactor;
     varying vec2 vUv;
 
     void main() {
       vec4 base = texture2D(tDiffuse, vUv);
       vec3 col = base.rgb;
 
+      // 1. Volumetric screen-space God Rays harvesting canopy sky gaps
       if (uIntensity > 0.005) {
-        vec2 delta = (uSunScreenPos - vUv) * (0.88 / 12.0);
+        vec2 delta = (uSunScreenPos - vUv) * (0.90 / 12.0);
         vec2 suv = vUv;
         float decay = 1.0;
         float accum = 0.0;
@@ -41,30 +51,41 @@ const GOD_RAYS_SHADER = {
           vec2 clamped = clamp(suv, 0.0, 1.0);
           vec3 s = texture2D(tDiffuse, clamped).rgb;
           float lum = dot(s, vec3(0.2126, 0.7152, 0.0722));
-          // Strictly harvest bright sky/horizon peaks so sun shafts never fog up dark forest interiors!
-          float bright = smoothstep(0.88, 2.2, lum);
+          float bright = smoothstep(0.72, 2.0, lum);
           accum += bright * decay;
           decay *= 0.90;
         }
-        float sunDist = length((vUv - uSunScreenPos) * vec2(1.45, 1.0));
-        float radialMask = smoothstep(1.15, 0.05, sunDist);
+        float sunDist = length((vUv - uSunScreenPos) * vec2(1.35, 1.0));
+        float radialMask = smoothstep(1.25, 0.04, sunDist);
         col += uSunColor * (accum / 12.0) * uIntensity * radialMask;
       }
 
-      // Subtle cinematic micro-vignette framing depth naturally
+      // 2. Lush Jungle Image Filter: split-tone emerald-teal shadows & warm golden sunlit highlights!
+      float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      float shadowW = 1.0 - smoothstep(0.02, 0.38, lum);
+      float highW = smoothstep(0.35, 1.15, lum);
+      vec3 shadowTint = vec3(0.006, 0.018, 0.016) * (0.55 + uDayFactor * 0.45);
+      col += shadowTint * shadowW;
+      col *= mix(vec3(1.0), vec3(1.07, 1.02, 0.89), highW * 0.65 * uDayFactor);
+
+      // Gentle vibrance / saturation boost so azure crystals & emerald moss sing naturally
+      float g = dot(col, vec3(0.299, 0.587, 0.114));
+      col = mix(vec3(g), col, 1.14);
+
+      // Subtle photographic micro-contrast S-curve in HDR pre-ACES
+      col = max(col, vec3(0.0));
+      col = mix(col, pow(col, vec3(1.04)) * 1.04, 0.35);
+
+      // Soft warm jungle vignette focusing the eye down the sunlit trail
       vec2 vc = vUv - 0.5;
-      float vig = 1.0 - dot(vc, vc) * 0.24;
-      col *= clamp(vig, 0.84, 1.0);
+      float vig = 1.0 - dot(vc, vc) * 0.30;
+      col *= clamp(vig, 0.78, 1.0);
 
       gl_FragColor = vec4(col, base.a);
     }
   `,
 };
 
-/**
- * Photorealistic EffectComposer pipeline:
- * RenderPass -> GTAOPass (subtle contact shadows) -> UnrealBloomPass (0.9 / 0.18 / 0.4) -> GodRaysPass -> OutputPass (ACES + sRGB).
- */
 export class PhotorealPostPipeline {
   public readonly supported: boolean;
   public readonly composer: EffectComposer;
@@ -95,18 +116,17 @@ export class PhotorealPostPipeline {
     });
 
     this.composer = new EffectComposer(renderer, rt);
-    const renderPass = new RenderPass(scene, camera);
-    this.composer.addPass(renderPass);
+    this.composer.addPass(new RenderPass(scene, camera));
 
     if (this.supported) {
       try {
         const gtao = new GTAOPass(scene, camera, width, height);
         gtao.output = GTAOPass.OUTPUT.Default;
-        gtao.blendIntensity = 0.44;
+        gtao.blendIntensity = 0.52;
         gtao.updateGtaoMaterial({
-          radius: 0.48,
+          radius: 0.55,
           distanceExponent: 1.45,
-          thickness: 1.15,
+          thickness: 1.25,
           scale: 1.0,
           samples: 12,
           distanceFallOff: 0.85,
@@ -124,19 +144,17 @@ export class PhotorealPostPipeline {
         this.composer.addPass(gtao);
         this.gtaoPass = gtao;
       } catch (e) {
-        console.warn('GTAOPass unavailable, continuing without AO:', e);
+        console.warn('GTAOPass unavailable:', e);
       }
     }
 
-    // Requested subtle cinematic UnrealBloomPass (threshold: 0.9, strength: 0.18, radius: 0.4)
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(Math.max(1, width), Math.max(1, height)), 0.18, 0.4, 0.9);
+    // Lush bloom tuned so glowing azure crystals, golden mushrooms & sunbeams radiate softly!
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(Math.max(1, width), Math.max(1, height)), 0.24, 0.48, 0.80);
     this.composer.addPass(this.bloomPass);
 
-    // Lightweight screen-space volumetric God Rays / solar halo pass
-    this.godRaysPass = new ShaderPass(GOD_RAYS_SHADER);
+    this.godRaysPass = new ShaderPass(JUNGLE_GRADE_AND_RAYS_SHADER);
     this.composer.addPass(this.godRaysPass);
 
-    // OutputPass applies ACESFilmicToneMapping + SRGBColorSpace ONCE cleanly
     this.outputPass = new OutputPass();
     this.composer.addPass(this.outputPass);
   }
@@ -167,12 +185,10 @@ export class PhotorealPostPipeline {
       return;
     }
 
-    if (this.gtaoPass) {
-      this.gtaoPass.enabled = opts.aoEnabled;
-    }
+    if (this.gtaoPass) this.gtaoPass.enabled = opts.aoEnabled;
     this.bloomPass.enabled = opts.bloomEnabled;
+    this.godRaysPass.uniforms.uDayFactor.value = dayFactor;
 
-    // Project distant solar disc to screen UV for radial volumetric shafts
     if (opts.godRaysEnabled && dayFactor > 0.08) {
       camera.getWorldDirection(this.tmpCamFwd);
       const facingSun = this.tmpCamFwd.dot(sunDir);
@@ -180,11 +196,11 @@ export class PhotorealPostPipeline {
       this.tmpNdc.copy(this.tmpSunWorld).project(camera);
       const sx = this.tmpNdc.x * 0.5 + 0.5;
       const sy = this.tmpNdc.y * 0.5 + 0.5;
-      const onScreenFade = Math.max(0, Math.min(1, (facingSun + 0.15) * 1.4));
+      const onScreenFade = Math.max(0, Math.min(1, (facingSun + 0.25) * 1.4));
       const goldenBoost = 1.0 + sunsetFactor * 0.85;
       this.godRaysPass.uniforms.uSunScreenPos.value.set(sx, sy);
       this.godRaysPass.uniforms.uSunColor.value.copy(sunColor);
-      this.godRaysPass.uniforms.uIntensity.value = onScreenFade * dayFactor * goldenBoost * weatherDamp * 0.44;
+      this.godRaysPass.uniforms.uIntensity.value = onScreenFade * dayFactor * goldenBoost * weatherDamp * 0.52;
     } else {
       this.godRaysPass.uniforms.uIntensity.value = 0.0;
     }

@@ -1967,3 +1967,355 @@ body {
     bottom: calc(96px + var(--safe-b));
   }
 }
+
+/* ===== V6: Carved Wood, Vines, Parchment Compass Rose & Warm Adventure Theme ===== */
+.top-hud {
+  align-items: flex-start;
+  pointer-events: none;
+}
+
+.hero-hud-card {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  pointer-events: auto;
+}
+
+.hero-portrait-wrap {
+  position: relative;
+  width: 82px;
+  height: 82px;
+  flex-shrink: 0;
+  z-index: 3;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.55));
+}
+
+.hero-portrait-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.hero-bars-col {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-left: -14px;
+  padding-left: 16px;
+}
+
+.wood-bar {
+  position: relative;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #3c2616, #24160b);
+  border: 2.5px solid #6b4527;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5), inset 0 2px 5px rgba(0, 0, 0, 0.65);
+  overflow: visible;
+}
+
+.hp-wood-bar {
+  width: 192px;
+  height: 22px;
+}
+
+.hp-wood-bar .hp-bar-fill {
+  position: absolute;
+  inset: 2px;
+  width: auto;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #f25f4c, #bf2b21 60%, #8f1a15);
+  box-shadow: inset 0 2px 3px rgba(255, 220, 200, 0.35);
+}
+
+.vine-overlay {
+  position: absolute;
+  inset: -4px -2px;
+  width: calc(100% + 4px);
+  height: calc(100% + 8px);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.bar-txt {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  font-size: 0.66rem;
+  font-weight: 900;
+  color: #fff6e0;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  letter-spacing: 0.02em;
+}
+
+.xp-wood-bar {
+  width: 132px;
+  height: 12px;
+  border-width: 2px;
+  overflow: hidden;
+}
+
+.xp-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffda6e, #d99528);
+  transition: width 0.25s ease;
+}
+
+.hero-sub-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 1px;
+}
+
+.wood-weapon-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #7d5432, #452b17);
+  border: 2px solid #b58d58;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45);
+}
+
+.crystal-counter {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px 2px 5px;
+  border-radius: 999px;
+  background: rgba(34, 24, 16, 0.72);
+  border: 1.5px solid rgba(114, 206, 255, 0.45);
+  color: #eff8ff;
+  font-size: 0.78rem;
+  font-weight: 900;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+}
+
+.wood-mini-pill {
+  background: rgba(54, 35, 20, 0.76);
+  border: 1.5px solid rgba(196, 158, 102, 0.48);
+  color: #f6e7c8;
+  font-size: 0.68rem;
+  padding: 3px 9px;
+}
+
+.wood-chip {
+  background: linear-gradient(180deg, rgba(84, 55, 32, 0.88), rgba(54, 34, 19, 0.90));
+  border: 1.5px solid rgba(204, 164, 102, 0.52);
+  color: #f7ead0;
+}
+
+/* Hide old linear top compass (replaced by antique parchment compass rose top-right!) */
+.compass {
+  display: none !important;
+}
+
+/* Shift top utility buttons right next to the parchment compass rose */
+.top-actions.wood-actions {
+  margin-right: 174px;
+  gap: 7px;
+}
+
+.icon-btn.wood-icon-btn {
+  width: 46px;
+  height: 46px;
+  background: radial-gradient(circle at 35% 30%, rgba(102, 69, 40, 0.92), rgba(56, 36, 20, 0.94));
+  border: 2px solid #c9a672;
+  color: #f9eed2;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.42), inset 0 1px 3px rgba(255, 232, 185, 0.28);
+}
+
+/* Top-Right Antique Parchment Compass Rose Minimap */
+.gta-minimap.parchment-compass {
+  position: fixed;
+  top: calc(10px + var(--safe-t));
+  right: calc(12px + var(--safe-r));
+  left: auto;
+  bottom: auto;
+  width: 158px;
+  height: 158px;
+  border-radius: 16px;
+  border: none;
+  background: transparent;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.48);
+  overflow: visible;
+  z-index: 26;
+}
+
+.mm-dial-wrap {
+  position: absolute;
+  inset: 16.5%;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #8f724d;
+  box-shadow: inset 0 0 14px rgba(32, 20, 10, 0.65);
+}
+
+.mm-dial-wrap canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.mm-bezel {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.gta-minimap.parchment-compass.expanded {
+  top: 50%;
+  right: auto;
+  left: 50%;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  width: min(82vw, 440px);
+  height: min(82vw, 440px);
+  max-height: 78vh;
+  max-width: 78vh;
+  z-index: 50;
+  filter: drop-shadow(0 24px 60px rgba(0, 0, 0, 0.72));
+}
+
+/* Quest Objective Strip docked below the compass rose */
+.quest-strip {
+  position: fixed;
+  top: calc(174px + var(--safe-t));
+  right: calc(14px + var(--safe-r));
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(24, 18, 12, 0.80), rgba(44, 30, 18, 0.74));
+  border: 1.5px solid rgba(212, 168, 98, 0.48);
+  color: #f8ecd0;
+  font-size: 0.76rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  pointer-events: none;
+  z-index: 22;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+}
+
+.q-diamond {
+  color: #f7be4f;
+  font-size: 0.86rem;
+}
+
+/* Bottom-Right Carved Wood Tribal Action Buttons (matching reference!) */
+.action-pad .pad-btn {
+  background: radial-gradient(circle at 35% 30%, rgba(114, 77, 45, 0.94), rgba(58, 37, 21, 0.95));
+  border: 2.5px solid #d5b47c;
+  color: #fbf0d7;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.48), inset 0 2px 4px rgba(255, 232, 186, 0.30);
+}
+
+.action-pad .pad-btn.harvest {
+  background: linear-gradient(180deg, rgba(108, 72, 38, 0.94), rgba(62, 38, 19, 0.95));
+  border: 2.5px solid #e6c484;
+  color: #fff6dc;
+}
+
+.action-pad .pad-btn.harvest.kind-attack {
+  background: linear-gradient(180deg, rgba(132, 42, 34, 0.94), rgba(78, 22, 18, 0.95));
+  border-color: #f0b18e;
+}
+
+.action-pad .pad-btn.interact {
+  background: linear-gradient(180deg, #e5ba62, #b87e2c);
+  border: 2px solid #fff2ca;
+  color: #26160a;
+}
+
+/* Restyle hotbar & hints into warm carved wood harmony */
+.hotbar-slot {
+  background: radial-gradient(circle at 35% 30%, rgba(92, 60, 34, 0.92), rgba(46, 29, 16, 0.94));
+  border: 2px solid #c9a672;
+}
+
+.hint-desktop {
+  left: calc(16px + var(--safe-l));
+  bottom: calc(14px + var(--safe-b));
+  max-width: 340px;
+}
+
+.photo-mode .quest-strip {
+  display: none !important;
+}
+
+/* Warm carved-wood feel inside drawers & modals */
+.craft-drawer,
+.drawer,
+.crate-card,
+.end-card {
+  background: rgba(34, 24, 16, 0.90);
+  border-color: rgba(208, 168, 102, 0.50);
+}
+
+/* Mobile landscape 844x390 polish: keep parchment compass sleek & clear! */
+@media (max-height: 460px) {
+  .hero-portrait-wrap {
+    width: 58px;
+    height: 58px;
+  }
+  .hp-wood-bar {
+    width: 144px;
+    height: 18px;
+  }
+  .xp-wood-bar {
+    width: 102px;
+    height: 9px;
+  }
+  .top-actions.wood-actions {
+    margin-right: 112px;
+    gap: 5px;
+  }
+  .icon-btn.wood-icon-btn {
+    width: 38px;
+    height: 38px;
+  }
+  .gta-minimap.parchment-compass:not(.expanded) {
+    width: 102px;
+    height: 102px;
+    top: calc(6px + var(--safe-t));
+    right: calc(8px + var(--safe-r));
+    left: auto;
+    bottom: auto;
+  }
+  .quest-strip {
+    top: calc(112px + var(--safe-t));
+    right: calc(8px + var(--safe-r));
+    font-size: 0.64rem;
+    padding: 4px 9px;
+  }
+}
+
+@media (orientation: portrait) and (max-width: 680px) {
+  .top-actions.wood-actions {
+    margin-right: 0;
+  }
+  .gta-minimap.parchment-compass:not(.expanded) {
+    width: 108px;
+    height: 108px;
+    top: calc(136px + var(--safe-t));
+    right: calc(10px + var(--safe-r));
+    left: auto;
+    bottom: auto;
+  }
+  .quest-strip {
+    top: calc(248px + var(--safe-t));
+    right: calc(10px + var(--safe-r));
+    font-size: 0.65rem;
+  }
+}

@@ -186,23 +186,43 @@ export class GameHUD {
 
         <div class="top-hud">
           <div class="top-left-stack">
-            <div class="status-row">
-              <div class="pill status-pill" id="status-text">09:36 · Printemps</div>
-              <div class="hp-pill" id="hp-pill">
-                ${iconSvg('heart', 18)}
-                <div class="hp-bar-wrap"><div class="hp-bar-fill" id="hp-bar-fill"></div></div>
-                <span id="hp-label">100/100 · Nv.1</span>
+            <div class="hero-hud-card">
+              <div class="hero-portrait-wrap" title="Outa">
+                <img src="./icons/outa_portrait.png" alt="Outa" class="hero-portrait-img" />
               </div>
-              <div class="pill tribe-pill" id="tribe-badge" style="display:none"></div>
+              <div class="hero-bars-col">
+                <div class="wood-bar hp-wood-bar" id="hp-pill" title="Points de vie">
+                  <div class="hp-bar-fill" id="hp-bar-fill"></div>
+                  <svg class="vine-overlay" viewBox="0 0 180 28" preserveAspectRatio="none" aria-hidden="true">
+                    <path d="M-2 19 C32 4, 62 24, 98 11 C130 0, 152 22, 182 9" fill="none" stroke="#3c7a2f" stroke-width="3.2" stroke-linecap="round"/>
+                    <path d="M52 13 C55 4, 67 6, 62 15 Z" fill="#5da63f" stroke="#2c5c22" stroke-width="1"/>
+                    <path d="M116 9 C120 0, 132 3, 127 12 Z" fill="#68b845" stroke="#2c5c22" stroke-width="1"/>
+                    <path d="M84 18 C80 26, 92 26, 90 16 Z" fill="#4f9637" stroke="#2c5c22" stroke-width="1"/>
+                  </svg>
+                  <span class="bar-txt" id="hp-label">100/100 · Nv.1</span>
+                </div>
+                <div class="wood-bar xp-wood-bar" title="Expérience">
+                  <div class="xp-bar-fill" id="xp-bar-fill" style="width:28%"></div>
+                </div>
+                <div class="hero-sub-row">
+                  <div class="wood-weapon-badge" id="hero-weapon-badge">${iconSvg('tool_spear', 22)}</div>
+                  <div class="crystal-counter" id="crystal-counter">
+                    ${iconSvg('crystal', 20)}
+                    <span id="crystal-label">0 / 100</span>
+                  </div>
+                  <div class="pill tribe-pill wood-mini-pill" id="tribe-badge" style="display:none"></div>
+                  <div class="pill status-pill wood-mini-pill" id="status-text">09:36 · Printemps</div>
+                </div>
+              </div>
             </div>
             <div class="cam-bar" id="cam-bar">
-              <button class="cam-pill-btn" id="btn-cam-cycle" title="Changer la caméra (C)">
+              <button class="cam-pill-btn wood-chip" id="btn-cam-cycle" title="Changer la caméra (C)">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
                 <span id="cam-short-label">Normal</span>
               </button>
-              <button class="cam-zoom-btn" id="btn-zoom-in" title="Zoomer (+)" aria-label="Zoomer">+</button>
-              <button class="cam-zoom-btn" id="btn-zoom-out" title="Dézoomer (-)" aria-label="Dézoomer">−</button>
-              <button class="cam-pill-btn" id="btn-quality-quick" title="Basculer Qualité Élevée (GTAO) / Moyenne">
+              <button class="cam-zoom-btn wood-chip" id="btn-zoom-in" title="Zoomer (+)" aria-label="Zoomer">+</button>
+              <button class="cam-zoom-btn wood-chip" id="btn-zoom-out" title="Dézoomer (-)" aria-label="Dézoomer">−</button>
+              <button class="cam-pill-btn wood-chip" id="btn-quality-quick" title="Basculer Qualité Élevée (GTAO) / Moyenne">
                 <span id="quality-quick-label">Élevée</span>
               </button>
             </div>
@@ -210,19 +230,19 @@ export class GameHUD {
 
           <div class="compass" id="compass"><div class="compass-center"></div></div>
 
-          <div class="top-actions">
-            <button class="icon-btn" id="btn-craft" title="Inventaire, Outils & Atelier (B)" aria-label="Inventaire et Atelier">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+          <div class="top-actions wood-actions">
+            <button class="icon-btn wood-icon-btn" id="btn-craft" title="Inventaire, Outils & Atelier (B)" aria-label="Inventaire et Atelier">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
             </button>
-            <button class="icon-btn" id="btn-map" title="Carte tactique (M)" aria-label="Carte tactique">
-              ${iconSvg('map', 24)}
+            <button class="icon-btn wood-icon-btn" id="btn-map" title="Carte tactique (M)" aria-label="Carte tactique">
+              ${iconSvg('map', 22)}
             </button>
-            <button class="icon-btn" id="btn-photo" title="Mode Photo" aria-label="Mode Photo">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+            <button class="icon-btn wood-icon-btn" id="btn-photo" title="Mode Photo" aria-label="Mode Photo">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
             </button>
-            <button class="icon-btn" id="btn-mute" title="Son" aria-label="Son">${SVG_SPEAKER_ON}</button>
-            <button class="icon-btn" id="btn-menu" title="Monde et Carnet" aria-label="Monde et Carnet">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.4 1.08H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <button class="icon-btn wood-icon-btn" id="btn-mute" title="Son" aria-label="Son">${SVG_SPEAKER_ON}</button>
+            <button class="icon-btn wood-icon-btn" id="btn-menu" title="Monde et Carnet" aria-label="Monde et Carnet">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.4 1.08H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             </button>
           </div>
         </div>
@@ -825,21 +845,34 @@ export class GameHUD {
     level: number,
     villagers: number,
     aliveTribes: number,
-    totalTribes: number
+    totalTribes: number,
+    xpRatio = 0.25,
+    crystalCount = 0,
+    weaponId = 'tool_spear'
   ): void {
     const pct = Math.max(0, Math.min(100, Math.round((hp / maxHp) * 100)));
-    this.hpFillEl.style.width = `${pct}%`;
-    this.hpFillEl.style.background =
-      pct > 50 ? 'linear-gradient(90deg, #43d69c, #64efbc)' : pct > 25 ? '#f4b942' : '#ef4c64';
+    this.hpFillEl.style.width = `calc(${pct}% - 4px)`;
     this.hpLabelEl.textContent = `${Math.ceil(hp)}/${maxHp} · Nv.${level}`;
+
+    const xpFill = this.root.querySelector('#xp-bar-fill') as HTMLElement | null;
+    if (xpFill) xpFill.style.width = `${Math.max(4, Math.min(100, Math.round(xpRatio * 100)))}%`;
+
+    const cryLbl = this.root.querySelector('#crystal-label');
+    if (cryLbl) cryLbl.textContent = `${crystalCount} / 100`;
+
+    const wep = this.root.querySelector('#hero-weapon-badge');
+    if (wep && wep.getAttribute('data-wep') !== weaponId) {
+      wep.setAttribute('data-wep', weaponId);
+      wep.innerHTML = iconSvg(weaponId || 'sword', 20);
+    }
 
     if (totalTribes > 0 || villagers > 0) {
       this.tribeBadgeEl.style.display = 'flex';
       const tribeTxt =
         totalTribes > 0
-          ? `${iconSvg('trophy', 16)} ${aliveTribes}/${totalTribes}`
+          ? `${iconSvg('trophy', 15)} ${aliveTribes}/${totalTribes}`
           : '';
-      const vilTxt = `${iconSvg('villager', 16)} ${villagers}`;
+      const vilTxt = `${iconSvg('villager', 15)} ${villagers}`;
       this.tribeBadgeEl.innerHTML = `${vilTxt}${tribeTxt ? `<span class="sep">·</span>${tribeTxt}` : ''}`;
     } else {
       this.tribeBadgeEl.style.display = 'none';

@@ -14,6 +14,7 @@ import { clamp, lerp } from './core/noise';
 import { PhotorealPostPipeline } from './core/postPipeline';
 import { TerrainSystem } from './world/terrainSystem';
 import { SkySystem } from './environment/skySystem';
+import { SunbeamSystem } from './environment/sunbeams';
 import { WaterSystem } from './water/waterSystem';
 import { AtmosphereParticles } from './environment/particles';
 import { WildlifeSystem } from './environment/wildlife';
@@ -194,6 +195,8 @@ async function bootstrap() {
   scene.add(terrain.group);
 
   const sky = new SkySystem(scene, renderer);
+  const sunbeams = new SunbeamSystem();
+  scene.add(sunbeams.group);
   const water = new WaterSystem(terrain.heightTexture);
   scene.add(water.group);
 
@@ -1082,16 +1085,25 @@ async function bootstrap() {
       hud.update(hudTick, fpsSmooth);
 
       const friendlyCount = tribes.villagers.filter((v) => v.tribeId === 0).length;
+      const aliveEnemies = tribes.getAliveEnemyCount();
+      const eq = crafting.getEquippedTool();
       hud.updateVitals(
         crafting.hp,
         crafting.maxHp,
         crafting.playerLevel,
         friendlyCount,
-        tribes.getAliveEnemyCount(),
-        tribes.totalEnemyTribes
+        aliveEnemies,
+        tribes.totalEnemyTribes,
+        crafting.playerXp / crafting.playerXpNeeded(),
+        crafting.getResourceCount('crystal'),
+        eq?.def.id ?? 'sword'
+      );
+      minimap.setObjective(
+        aliveEnemies > 0
+          ? `Vaincre les tribus rivales (${aliveEnemies})`
+          : 'Explorer la Forêt Ancienne'
       );
 
-      const eq = crafting.getEquippedTool();
       const hasShield = crafting.tools.some((t) => t.toolId === 'tool_shield');
       const bestFood = crafting.getBestFood();
       const foodCount = bestFood ? crafting.getResourceCount(bestFood) : 0;
@@ -1139,6 +1151,7 @@ async function bootstrap() {
     }
 
     const weatherDamp = state.weather === 'rain' ? 0.35 : state.weather === 'fog' ? 0.6 : 1.0;
+    sunbeams.update(elapsed, sky.colors.dayFactor, sky.colors.sunsetFactor, weatherDamp, player.position.y);
     postPipeline.render(camera, sky.colors.sunDir, sky.colors.sunColor, sky.colors.dayFactor, sky.colors.sunsetFactor, weatherDamp, {
       aoEnabled: state.aoEnabled && preset.aoEnabled,
       bloomEnabled: preset.bloomEnabled,

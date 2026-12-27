@@ -273,6 +273,14 @@ export class WorldAssets {
       'house_villa',
       // V5 Tribe HQ / Guard Post
       'tribe_totem',
+      // V6 Ancient Jungle Transformation (7)
+      'ancient_jungle_tree',
+      'jungle_palm',
+      'temple_ruin',
+      'rope_bridge',
+      'hanging_vines',
+      'glow_mushroom',
+      'exposed_roots',
     ];
 
     const loaded = this.modelLibrary;
@@ -321,12 +329,18 @@ export class WorldAssets {
             mName.includes('bridge_stone');
 
           const isFern = name === 'fern';
-          if (mat.alphaTest > 0 || mName.includes('sprig') || isGrass || isWillowCurtain || isFern) {
-            mat.alphaTest = isGrass ? 0.45 : 0.42;
+          const isJungleAlpha =
+            mName.includes('jungle_canopy') ||
+            mName.includes('jungle_vines') ||
+            mName.includes('temple_vines') ||
+            mName.includes('hanging_vines') ||
+            mName.includes('palm_frond');
+          if (mat.alphaTest > 0 || mName.includes('sprig') || isGrass || isWillowCurtain || isFern || isJungleAlpha) {
+            mat.alphaTest = isGrass ? 0.45 : isJungleAlpha ? 0.38 : 0.42;
             mat.transparent = false;
             mat.side = THREE.DoubleSide;
             mat.depthWrite = true;
-            if ((isGrass || isWillowCurtain || isFern) && mat.map) {
+            if ((isGrass || isWillowCurtain || isFern || isJungleAlpha) && mat.map) {
               mat.map.wrapS = THREE.ClampToEdgeWrapping;
               mat.map.wrapT = THREE.ClampToEdgeWrapping;
               mat.map.needsUpdate = true;
@@ -336,18 +350,18 @@ export class WorldAssets {
           if (mat.normalMap) mat.normalMap.anisotropy = 8;
           if (mat.roughnessMap) mat.roughnessMap.anisotropy = 8;
 
-          const isCrystal = mName.includes('crystal_emerald');
+          const isCrystal = mName.includes('crystal_emerald') || mName.includes('crystal_azure') || mName.includes('crystal_shards');
           const isWindowGlass = mName.includes('_window');
           const isLanternGlow = mName.includes('lantern_glow');
           const isMetal = mName.includes('iron') || mName.includes('tool');
 
           if (isCrystal) {
-            mat.color.setHex(0x10a87b);
-            mat.emissive.setHex(0x0a7656);
-            mat.emissiveIntensity = 0.42;
-            mat.roughness = 0.14;
-            mat.metalness = 0.18;
-            mat.envMapIntensity = 1.35;
+            mat.color.setHex(0x28c8ff);
+            mat.emissive.setHex(0x1da8ff);
+            mat.emissiveIntensity = 1.65;
+            mat.roughness = 0.12;
+            mat.metalness = 0.15;
+            mat.envMapIntensity = 1.5;
             this.crystalMats.push(mat);
           } else if (isWindowGlass) {
             mat.color.setHex(0x304250);
@@ -357,6 +371,16 @@ export class WorldAssets {
             mat.metalness = 0.42;
             mat.envMapIntensity = 1.45;
             this.windowGlassMats.push(mat);
+          } else if (mName.includes('glowmush_capsgold')) {
+            mat.color.setHex(0xe59c2e);
+            mat.emissive.setHex(0xd67c14);
+            mat.emissiveIntensity = 0.20;
+            mat.roughness = 0.52;
+          } else if (mName.includes('glowmush_capblue')) {
+            mat.color.setHex(0x3894f5);
+            mat.emissive.setHex(0x1f76e0);
+            mat.emissiveIntensity = 0.45;
+            mat.roughness = 0.42;
           } else if (isLanternGlow) {
             mat.color.setHex(0xffc952);
             mat.emissive.setHex(0xff961e);
@@ -510,6 +534,103 @@ export class WorldAssets {
     ] as [number, number, number][]) {
       placeStatic('wooden_signpost', sx, sz, ry, 1.05, -0.1, true);
       this.colliders.push({ x: sx, z: sz, r: 0.35 });
+    }
+
+    // ===== V6 ANCIENT JUNGLE HERO VISTA (framing spawn trail straight toward rope bridge & carved temple ruin!) =====
+    // Monumental ancient mossy jungle trees flanking foreground left & right
+    const jungleTrees: [number, number, number, number][] = [
+      [-10.8, 23.0, 1.05, 0.45],
+      [11.4, 22.5, 1.10, 2.35],
+      [-15.5, 7.5, 1.18, 1.2],
+      [15.2, 6.5, 1.14, -0.8],
+      [-12.5, -5.0, 1.22, 0.7],
+      [13.0, -6.5, 1.18, 2.9],
+      // Valley landmarks
+      [-62, -16, 1.32, 0.9],
+      [96, -14, 1.28, 2.1],
+    ];
+    for (const [tx, tz, sc, ry] of jungleTrees) {
+      placeStatic('ancient_jungle_tree', tx, tz, ry, sc, -0.35, true);
+      this.colliders.push({ x: tx, z: tz, r: 1.55 * sc });
+    }
+
+    // Lush arched tropical jungle palms flanking trail, bridge & riverbanks
+    const palmSpots: [number, number, number, number][] = [
+      [-7.2, 16.5, 1.05, 0.6],
+      [8.2, 15.8, 1.08, 2.4],
+      [-9.5, 3.8, 1.15, 1.3],
+      [9.4, 2.8, 1.12, -1.1],
+      [-14.0, 28.5, 0.95, 0.2],
+      [14.2, 27.5, 0.92, 3.0],
+      // Scatter palms near lake & waterfalls
+      [18, 86, 1.12, 1.1],
+      [32, 74, 1.05, 2.6],
+      [-34, -126, 1.15, 0.8],
+      [104, -4, 1.10, 2.0],
+      [-66, 26, 1.08, 0.5],
+    ];
+    for (const [px, pz, sc, ry] of palmSpots) {
+      placeStatic('jungle_palm', px, pz, ry, sc, -0.22, true);
+      this.colliders.push({ x: px, z: pz, r: 0.45 * sc });
+    }
+
+    // Monumental Carved Ancient Temple Ruin straight down the sunlit trail (+ distant second ruin!)
+    placeStatic('temple_ruin', 0.0, 1.5, 0.04, 1.08, -0.38, true);
+    this.colliders.push({ x: -2.9, z: 1.5, r: 1.05 });
+    this.colliders.push({ x: 2.9, z: 1.5, r: 1.05 });
+    placeStatic('temple_ruin', -14.0, -28.0, 0.42, 0.92, -0.35, true);
+    placeStatic('temple_ruin', 112.0, -16.0, -0.55, 0.95, -0.35, true);
+
+    // Sagging Rope & Plank Suspension Bridge leading directly toward the temple ruin!
+    placeStatic('rope_bridge', 0.0, 12.2, 0.02, 1.0, 0.48, true);
+
+    // Draped overhead vine curtains framing the vista cleanly without obscuring sunbeams
+    placeStatic('hanging_vines', -8.8, 21.0, 0.35, 1.05, 8.8, false);
+    placeStatic('hanging_vines', 9.2, 20.5, -0.32, 1.0, 9.0, false);
+
+    // Twisting exposed mossy roots hugging the warm ochre dirt path
+    placeStatic('exposed_roots', -1.8, 25.0, 0.4, 0.95, -0.05, false);
+    placeStatic('exposed_roots', 2.2, 19.8, -0.55, 0.88, -0.05, false);
+    placeStatic('exposed_roots', -0.6, 5.8, 0.18, 1.02, -0.05, false);
+
+    // Glowing golden-cream & blue forest mushroom clusters around giant tree roots!
+    for (const [mx, mz, sc, ry] of [
+      [-6.8, 23.8, 1.05, 0.4],
+      [7.2, 22.8, 1.15, 2.2],
+      [-5.4, 18.8, 0.85, 1.1],
+      [5.8, 17.5, 0.92, 3.0],
+      [-4.2, 4.5, 1.08, 0.7],
+      [4.5, 4.2, 0.98, 2.5],
+    ] as [number, number, number, number][]) {
+      placeStatic('glow_mushroom', mx, mz, ry, sc, -0.06, false);
+    }
+
+    // Lush foreground azure-blue crystal cluster framing the left giant tree (matching reference!)
+    const heroCrySpots: [number, number, number][] = [
+      [-5.6, 22.5, 1.25],
+      [5.9, 6.2, 1.18],
+      [-4.8, 5.4, 1.08],
+    ];
+    const heroCryParts = loaded.get('crystal_node')!;
+    for (let i = 0; i < heroCrySpots.length; i++) {
+      const [cx, cz, sc] = heroCrySpots[i];
+      const cy = getTerrainHeight(cx, cz);
+      const cg = new THREE.Group();
+      cg.position.set(cx, cy - 0.10, cz);
+      cg.rotation.y = i * 1.4;
+      cg.scale.setScalar(sc);
+      for (const p of heroCryParts) {
+        const mesh = new THREE.Mesh(p.geometry, p.material);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        cg.add(mesh);
+      }
+      this.group.add(cg);
+      // Soft cyan point light so nearby moss & ferns pick up magical glow!
+      const cl = new THREE.PointLight(0x28c8ff, 2.4, 9.5, 1.8);
+      cl.position.set(cx, cy + 1.0, cz);
+      this.group.add(cl);
+      this.harvestNodes.push({ id: `hero_cry_${i}`, resource: 'crystal', x: cx, y: cy, z: cz, baseQty: 2, cooldownUntil: 0, visualGroup: cg });
     }
 
     // 3. Dramatic stratified CC0 granite cliff walls anchored deeply into BOTH waterfall gorges!
@@ -1283,7 +1404,7 @@ export class WorldAssets {
     for (let i = 0; i < this.lanternGlowMats.length; i++) {
       this.lanternGlowMats[i].emissiveIntensity = lanEmit;
     }
-    const cryEmit = 0.38 + nightAmt * 0.72 + Math.sin(elapsed * 2.4) * 0.08;
+    const cryEmit = 1.35 + nightAmt * 0.95 + Math.sin(elapsed * 2.4) * 0.16;
     for (let i = 0; i < this.crystalMats.length; i++) {
       this.crystalMats[i].emissiveIntensity = cryEmit;
     }

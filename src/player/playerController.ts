@@ -73,8 +73,12 @@ export class PlayerRig {
     this.placeholder.visible = false;
     this.body.add(this.heroModel);
 
-    // Mount right-hand tool socket right at Outa's right palm!
-    if (this.armR) {
+    // Mount weapon socket in Outa's screen-right hand (Blender -X = armL) matching reference pose!
+    if (this.armL) {
+      this.toolSocket.position.set(-0.18, -0.49, -0.10);
+      this.toolSocket.rotation.set(0.08, 0, 0);
+      this.armL.add(this.toolSocket);
+    } else if (this.armR) {
       this.toolSocket.position.set(0.20, -0.50, 0.12);
       this.toolSocket.rotation.set(0.08, 0, 0);
       this.armR.add(this.toolSocket);
@@ -107,9 +111,13 @@ export class PlayerRig {
     clone.traverse((c) => {
       if ((c as THREE.Mesh).isMesh) c.castShadow = true;
     });
-    clone.scale.setScalar(key === 'tool_rod' ? 1.05 : 1.0);
-    // Align Blender tool (+Z upward in Blender -> +Y upward in glTF) upright in hand!
-    clone.rotation.set(0.16, 0, -0.06);
+    clone.scale.setScalar(key === 'tool_rod' ? 1.05 : key === 'tool_spear' ? 1.15 : 1.0);
+    // Diagonal heroic explorer stance angling flint blade up-right in 3rd-person view!
+    if (key === 'tool_spear') {
+      clone.rotation.set(0.72, -0.18, 0.36);
+    } else {
+      clone.rotation.set(0.24, 0, 0.12);
+    }
     this.toolSocket.add(clone);
   }
 
@@ -132,7 +140,7 @@ export class PlayerRig {
     const swing = onGround && speedNorm > 0.08 ? Math.sin(cycle) * 0.65 * speedNorm : 0;
     if (this.legL) this.legL.rotation.x = swing;
     if (this.legR) this.legR.rotation.x = -swing;
-    if (this.armL) this.armL.rotation.x = -swing * 0.72;
+    if (this.armR) this.armR.rotation.x = swing * 0.72;
     if (this.torso) {
       this.torso.rotation.y = Math.sin(cycle * 0.5) * 0.045 * speedNorm;
       this.torso.scale.y = 1.0 + Math.sin(elapsed * 2.4) * 0.012;
@@ -142,14 +150,14 @@ export class PlayerRig {
       this.swingTimer = Math.max(0, this.swingTimer - 0.016);
       const t = 1.0 - this.swingTimer / 0.34;
       const strike = Math.sin(t * Math.PI);
-      if (this.armR) {
-        this.armR.rotation.x = -1.65 * strike;
-        this.armR.rotation.z = 0.28 * strike;
+      if (this.armL) {
+        this.armL.rotation.x = -1.65 * strike;
+        this.armL.rotation.z = -0.28 * strike;
       }
-    } else if (this.armR) {
-      // Friendly raised right hand carrying spear/tool slightly forward like the reference sheet!
-      this.armR.rotation.x = this.currentToolKey ? -0.45 + swing * 0.25 : swing * 0.65;
-      this.armR.rotation.z = 0;
+    } else if (this.armL) {
+      // Heroic raised right hand (screen-right in 3rd-person) holding spear diagonally ready!
+      this.armL.rotation.x = this.currentToolKey ? -0.42 + swing * 0.25 : -swing * 0.65;
+      this.armL.rotation.z = 0;
     }
 
     const night = clamp(1.0 - dayFactor * 1.4, 0, 1);
@@ -162,11 +170,11 @@ export class PlayerController {
   public readonly rig = new PlayerRig();
   public readonly position = new THREE.Vector3(0, 12, 32);
   public velocity = new THREE.Vector3();
-  public yaw = 0; // Facing North (-Z) toward clearing, bridge & Grand Cascade!
+  public yaw = Math.PI; // Facing North (-Z) straight down the sunlit jungle trail toward rope bridge & temple ruins!
   public camYaw = 0.08;
-  public camPitch = 0.25;
-  public camDist = 9.2;
-  public targetCamDist = 9.2;
+  public camPitch = 0.14;
+  public camDist = 6.8;
+  public targetCamDist = 6.8;
   public cameraPreset: CameraPresetId = 'balanced';
   public waterDepth = 0;
   public onGround = true;

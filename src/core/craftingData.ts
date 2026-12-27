@@ -33,7 +33,7 @@ export const RESOURCES: Record<ResourceId, ResourceDef> = {
   plant: { id: 'plant', name: 'Végétaux', shortName: 'Plantes', color: '#69c97a', isRaw: true },
   berry: { id: 'berry', name: 'Baies sauvages', shortName: 'Baies', color: '#f06277', isRaw: true, healAmount: 16 },
   mushroom: { id: 'mushroom', name: 'Chanterelles', shortName: 'Champi.', color: '#f4b942', isRaw: true, healAmount: 18 },
-  crystal: { id: 'crystal', name: 'Éclat d’émeraude', shortName: 'Émeraude', color: '#39e3b8', isRaw: true },
+  crystal: { id: 'crystal', name: 'Cristal d’azur', shortName: 'Cristal', color: '#29c3ff', isRaw: true },
   meat: { id: 'meat', name: 'Viande fraîche', shortName: 'Viande', color: '#d85b4f', isRaw: true, healAmount: 38 },
   fish: { id: 'fish', name: 'Truite de rivière', shortName: 'Poisson', color: '#5bb8d9', isRaw: true, healAmount: 32 },
   leather: { id: 'leather', name: 'Cuir sauvage', shortName: 'Cuir', color: '#b37a4e', isRaw: true },
