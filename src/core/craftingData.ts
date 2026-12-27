@@ -1,15 +1,21 @@
 export type ResourceId =
   | 'wood'
   | 'stone'
+  | 'flint'
   | 'plant'
   | 'berry'
   | 'mushroom'
   | 'crystal'
+  | 'meat'
+  | 'fish'
+  | 'leather'
   | 'plank'
   | 'cut_stone'
   | 'rope';
 
+export type ToolId = 'tool_stick' | 'tool_spear' | 'tool_axe' | 'tool_pickaxe' | 'tool_rod' | 'tool_shield';
 export type TradeId = 'lumberjack' | 'stonemason' | 'herbalist' | 'carpenter' | 'architect';
+export type VillagerRole = 'lumberjack' | 'stonemason' | 'herbalist' | 'fisher' | 'guard';
 
 export interface ResourceDef {
   id: ResourceId;
@@ -17,22 +23,130 @@ export interface ResourceDef {
   shortName: string;
   color: string;
   isRaw: boolean;
+  healAmount?: number;
 }
 
 export const RESOURCES: Record<ResourceId, ResourceDef> = {
   wood: { id: 'wood', name: 'Bois', shortName: 'Bois', color: '#c98e53', isRaw: true },
   stone: { id: 'stone', name: 'Pierre', shortName: 'Pierre', color: '#aeb8be', isRaw: true },
+  flint: { id: 'flint', name: 'Silex taillé', shortName: 'Silex', color: '#8394a1', isRaw: true },
   plant: { id: 'plant', name: 'Végétaux', shortName: 'Plantes', color: '#69c97a', isRaw: true },
-  berry: { id: 'berry', name: 'Baies sauvages', shortName: 'Baies', color: '#f06277', isRaw: true },
-  mushroom: { id: 'mushroom', name: 'Chanterelles', shortName: 'Champi.', color: '#f4b942', isRaw: true },
+  berry: { id: 'berry', name: 'Baies sauvages', shortName: 'Baies', color: '#f06277', isRaw: true, healAmount: 16 },
+  mushroom: { id: 'mushroom', name: 'Chanterelles', shortName: 'Champi.', color: '#f4b942', isRaw: true, healAmount: 18 },
   crystal: { id: 'crystal', name: 'Éclat d’émeraude', shortName: 'Émeraude', color: '#39e3b8', isRaw: true },
+  meat: { id: 'meat', name: 'Viande fraîche', shortName: 'Viande', color: '#d85b4f', isRaw: true, healAmount: 38 },
+  fish: { id: 'fish', name: 'Truite de rivière', shortName: 'Poisson', color: '#5bb8d9', isRaw: true, healAmount: 32 },
+  leather: { id: 'leather', name: 'Cuir sauvage', shortName: 'Cuir', color: '#b37a4e', isRaw: true },
   plank: { id: 'plank', name: 'Planches taillées', shortName: 'Planches', color: '#dfb074', isRaw: false },
   cut_stone: { id: 'cut_stone', name: 'Pierre polie', shortName: 'P. polie', color: '#cbd6dc', isRaw: false },
   rope: { id: 'rope', name: 'Cordage végétal', shortName: 'Cordage', color: '#a8cf74', isRaw: false },
 };
 
-export const RAW_RESOURCE_ORDER: ResourceId[] = ['wood', 'stone', 'plant', 'berry', 'mushroom', 'crystal'];
+export const RAW_RESOURCE_ORDER: ResourceId[] = [
+  'wood', 'stone', 'flint', 'plant', 'berry', 'mushroom', 'crystal', 'meat', 'fish', 'leather',
+];
 export const REFINED_RESOURCE_ORDER: ResourceId[] = ['plank', 'cut_stone', 'rope'];
+
+export interface ToolDef {
+  id: ToolId;
+  name: string;
+  shortName: string;
+  subtitle: string;
+  maxDurability: number;
+  damage: number;
+  gatherBonusWood?: number;
+  gatherBonusStone?: number;
+  canFish?: boolean;
+  damageReduction?: number; // e.g. 0.45 for shield
+  modelKey?: string;
+  cost: Partial<Record<ResourceId, number>>;
+  trade: TradeId;
+  minLevel: number;
+}
+
+export const TOOLS: ToolDef[] = [
+  {
+    id: 'tool_stick',
+    name: 'Bâton en bois',
+    shortName: 'Bâton',
+    subtitle: 'Arme simple (12 dég. · durabilité 30)',
+    maxDurability: 30,
+    damage: 12,
+    gatherBonusWood: 1,
+    modelKey: 'tool_stick',
+    cost: { wood: 2 },
+    trade: 'lumberjack',
+    minLevel: 1,
+  },
+  {
+    id: 'tool_spear',
+    name: 'Lance en silex',
+    shortName: 'Lance',
+    subtitle: 'Arme d’Outa (26 dég. · chasse & combat · dur. 45)',
+    maxDurability: 45,
+    damage: 26,
+    modelKey: 'tool_spear',
+    cost: { wood: 2, flint: 2, rope: 1 },
+    trade: 'carpenter',
+    minLevel: 1,
+  },
+  {
+    id: 'tool_axe',
+    name: 'Hache en pierre',
+    shortName: 'Hache',
+    subtitle: '+2 Bois par récolte (18 dég. · dur. 50)',
+    maxDurability: 50,
+    damage: 18,
+    gatherBonusWood: 2,
+    modelKey: 'tool_axe',
+    cost: { wood: 2, stone: 2, rope: 1 },
+    trade: 'lumberjack',
+    minLevel: 1,
+  },
+  {
+    id: 'tool_pickaxe',
+    name: 'Pioche en silex',
+    shortName: 'Pioche',
+    subtitle: '+2 Pierre/Silex/Émeraude (16 dég. · dur. 50)',
+    maxDurability: 50,
+    damage: 16,
+    gatherBonusStone: 2,
+    modelKey: 'tool_pickaxe',
+    cost: { wood: 2, flint: 2, stone: 1, rope: 1 },
+    trade: 'stonemason',
+    minLevel: 1,
+  },
+  {
+    id: 'tool_rod',
+    name: 'Canne à pêche',
+    shortName: 'Canne',
+    subtitle: 'Permet de pêcher dans les rivières & lac (dur. 35)',
+    maxDurability: 35,
+    damage: 6,
+    canFish: true,
+    modelKey: 'tool_rod',
+    cost: { wood: 3, rope: 2 },
+    trade: 'herbalist',
+    minLevel: 1,
+  },
+  {
+    id: 'tool_shield',
+    name: 'Bouclier tribal',
+    shortName: 'Bouclier',
+    subtitle: 'Réduit de 45 % les dégâts reçus (dur. 40)',
+    maxDurability: 40,
+    damage: 4,
+    damageReduction: 0.45,
+    cost: { plank: 3, leather: 1, rope: 1 },
+    trade: 'carpenter',
+    minLevel: 1,
+  },
+];
+
+export const TOOL_MAP: Record<ToolId, ToolDef> = TOOLS.reduce((acc, t) => {
+  acc[t.id] = t;
+  return acc;
+}, {} as Record<ToolId, ToolDef>);
 
 export interface TradeDef {
   id: TradeId;
@@ -54,8 +168,8 @@ export const TRADES: TradeDef[] = [
     id: 'stonemason',
     name: 'Tailleur',
     color: '#9db3be',
-    bonusDesc: '+1 Pierre ou Émeraude récoltée',
-    primaryResources: ['stone', 'crystal'],
+    bonusDesc: '+1 Pierre, Silex ou Émeraude récolté',
+    primaryResources: ['stone', 'flint', 'crystal'],
   },
   {
     id: 'herbalist',
@@ -68,14 +182,14 @@ export const TRADES: TradeDef[] = [
     id: 'carpenter',
     name: 'Charpentier',
     color: '#e5a858',
-    bonusDesc: '2× XP sur le mobilier & cabanes en bois',
+    bonusDesc: '2× XP sur outils, caisses & cabanes',
     primaryResources: [],
   },
   {
     id: 'architect',
     name: 'Architecte',
     color: '#6ecfb9',
-    bonusDesc: '2× XP sur les maisons & édifices d’art',
+    bonusDesc: '2× XP sur maisons, gardes & édifices',
     primaryResources: [],
   },
 ];
@@ -104,6 +218,9 @@ export interface CraftRecipe {
   lightIntensity?: number;
   scale?: number;
   yOffset?: number;
+  spawnsRole?: VillagerRole;
+  spawnsCount?: number;
+  isStorageCrate?: boolean;
 }
 
 export const RECIPES: CraftRecipe[] = [
@@ -111,7 +228,7 @@ export const RECIPES: CraftRecipe[] = [
   {
     id: 'refine_plank',
     name: 'Planches taillées',
-    subtitle: 'Transforme 2 bois en 2 planches prêtes à bâtir',
+    subtitle: 'Transforme 2 bois en 2 planches',
     trade: 'lumberjack',
     minLevel: 1,
     xpGain: 18,
@@ -123,7 +240,7 @@ export const RECIPES: CraftRecipe[] = [
   {
     id: 'refine_stone',
     name: 'Pierre polie',
-    subtitle: 'Taille 2 pierres brutes en blocs maçonnés',
+    subtitle: 'Taille 2 pierres en blocs maçonnés',
     trade: 'stonemason',
     minLevel: 1,
     xpGain: 20,
@@ -135,7 +252,7 @@ export const RECIPES: CraftRecipe[] = [
   {
     id: 'refine_rope',
     name: 'Cordage végétal',
-    subtitle: 'Tresse 2 fibres végétales en corde solide',
+    subtitle: 'Tresse 2 fibres en corde solide',
     trade: 'herbalist',
     minLevel: 1,
     xpGain: 18,
@@ -147,14 +264,29 @@ export const RECIPES: CraftRecipe[] = [
   {
     id: 'elixir_swift',
     name: 'Élixir du Voyageur',
-    subtitle: 'Vitesse +45 % pendant 60 s grâce aux baies et chanterelles',
+    subtitle: 'Vitesse +45 % pendant 60 s + soin léger',
     trade: 'herbalist',
     minLevel: 1,
     xpGain: 28,
     kind: 'elixir',
     cost: { berry: 2, mushroom: 1, plant: 1 },
   },
-  // Placeable Furniture & Village Props
+  // Storage & Utility
+  {
+    id: 'build_crate',
+    name: 'Caisse de stockage',
+    subtitle: 'Coffre interactif pour déposer & retirer vos objets',
+    trade: 'carpenter',
+    minLevel: 1,
+    xpGain: 24,
+    kind: 'placeable',
+    cost: { plank: 3, rope: 1 },
+    modelKey: 'craft_crate',
+    colliderRadius: 0.65,
+    scale: 1.0,
+    yOffset: -0.04,
+    isStorageCrate: true,
+  },
   {
     id: 'build_bench',
     name: 'Banc en rondin',
@@ -172,7 +304,7 @@ export const RECIPES: CraftRecipe[] = [
   {
     id: 'build_fence',
     name: 'Clôture en bois',
-    subtitle: 'Délimite votre jardin ou sentier forestier',
+    subtitle: 'Délimite votre village ou fortifie l’entrée',
     trade: 'lumberjack',
     minLevel: 1,
     xpGain: 22,
@@ -184,23 +316,9 @@ export const RECIPES: CraftRecipe[] = [
     yOffset: -0.06,
   },
   {
-    id: 'build_crate',
-    name: 'Caisse de réserve',
-    subtitle: 'Rangement en planches assemblées',
-    trade: 'carpenter',
-    minLevel: 1,
-    xpGain: 24,
-    kind: 'placeable',
-    cost: { plank: 3, rope: 1 },
-    modelKey: 'craft_crate',
-    colliderRadius: 0.65,
-    scale: 1.0,
-    yOffset: -0.04,
-  },
-  {
     id: 'build_campfire',
     name: 'Feu de camp',
-    subtitle: 'Cercle de pierre chaleureux illuminant la nuit',
+    subtitle: 'Cercle de pierre lumineux (+régénération PV proche)',
     trade: 'stonemason',
     minLevel: 1,
     xpGain: 34,
@@ -218,7 +336,7 @@ export const RECIPES: CraftRecipe[] = [
   {
     id: 'build_lantern',
     name: 'Lanterne sur pied',
-    subtitle: 'Éclaire vos chemins et maisons au crépuscule',
+    subtitle: 'Éclaire votre village et éloigne la pénombre',
     trade: 'carpenter',
     minLevel: 1,
     xpGain: 36,
@@ -236,7 +354,7 @@ export const RECIPES: CraftRecipe[] = [
   {
     id: 'build_workbench',
     name: 'Établi d’artisan',
-    subtitle: 'Cœur de votre village (+25 % XP sur les constructions)',
+    subtitle: '+25 % XP sur les constructions de la tribu',
     trade: 'carpenter',
     minLevel: 1,
     xpGain: 44,
@@ -261,30 +379,16 @@ export const RECIPES: CraftRecipe[] = [
     scale: 1.45,
     yOffset: -0.04,
   },
-  {
-    id: 'build_well',
-    name: 'Puits en pierre',
-    subtitle: 'Puits moussu couvert de tuiles rouges',
-    trade: 'stonemason',
-    minLevel: 2,
-    xpGain: 58,
-    kind: 'placeable',
-    cost: { cut_stone: 5, plank: 2, rope: 2 },
-    modelKey: 'craft_well',
-    colliderRadius: 1.25,
-    scale: 1.05,
-    yOffset: -0.06,
-  },
-  // Cozy Houses & Landmarks!
+  // Artisan Village Buildings (Age of Empires style — each spawns an autonomous villager!)
   {
     id: 'build_cabin',
-    name: 'Cabane de la Forêt',
-    subtitle: 'Refuge en rondins avec porche, cheminée et fenêtres chaudes',
+    name: 'Cabane du Bûcheron',
+    subtitle: 'Recrute 1 Bûcheron autonome (récolte bois & défend)',
     trade: 'carpenter',
     minLevel: 1,
     xpGain: 90,
     kind: 'placeable',
-    cost: { wood: 5, plank: 6, stone: 4, rope: 2 },
+    cost: { wood: 5, plank: 4, stone: 3, rope: 1 },
     modelKey: 'house_cabin',
     colliderRadius: 2.65,
     hasNightLight: true,
@@ -293,16 +397,18 @@ export const RECIPES: CraftRecipe[] = [
     lightIntensity: 4.5,
     scale: 1.05,
     yOffset: -0.22,
+    spawnsRole: 'lumberjack',
+    spawnsCount: 1,
   },
   {
     id: 'build_stone_house',
-    name: 'Maison en Pierre',
-    subtitle: 'Demeure moussue à toit d’ardoise et fenêtres lumineuses',
+    name: 'Atelier du Tailleur',
+    subtitle: 'Recrute 1 Tailleur autonome (mine pierre/silex & défend)',
     trade: 'architect',
     minLevel: 1,
     xpGain: 120,
     kind: 'placeable',
-    cost: { cut_stone: 6, stone: 4, plank: 4, crystal: 1 },
+    cost: { cut_stone: 4, stone: 4, plank: 3 },
     modelKey: 'house_stone',
     colliderRadius: 2.95,
     hasNightLight: true,
@@ -311,11 +417,69 @@ export const RECIPES: CraftRecipe[] = [
     lightIntensity: 4.8,
     scale: 1.05,
     yOffset: -0.24,
+    spawnsRole: 'stonemason',
+    spawnsCount: 1,
+  },
+  {
+    id: 'build_herb_hut',
+    name: 'Herboristerie',
+    subtitle: 'Recrute 1 Herboriste autonome (cueille baies/plantes & défend)',
+    trade: 'herbalist',
+    minLevel: 1,
+    xpGain: 85,
+    kind: 'placeable',
+    cost: { plank: 4, plant: 4, berry: 2, rope: 2 },
+    modelKey: 'craft_well',
+    colliderRadius: 1.25,
+    scale: 1.08,
+    yOffset: -0.06,
+    spawnsRole: 'herbalist',
+    spawnsCount: 1,
+  },
+  {
+    id: 'build_fisher_hut',
+    name: 'Cabane du Pêcheur',
+    subtitle: 'Recrute 1 Pêcheur autonome (pêche des truites & défend)',
+    trade: 'herbalist',
+    minLevel: 1,
+    xpGain: 88,
+    kind: 'placeable',
+    cost: { plank: 5, wood: 3, rope: 3 },
+    modelKey: 'house_cabin',
+    colliderRadius: 2.4,
+    hasNightLight: true,
+    lightY: 2.2,
+    lightColor: 0x8ae0ff,
+    lightIntensity: 3.8,
+    scale: 0.88,
+    yOffset: -0.2,
+    spawnsRole: 'fisher',
+    spawnsCount: 1,
+  },
+  {
+    id: 'build_guard_post',
+    name: 'Poste de Garde',
+    subtitle: 'Recrute 1 Guerrier à la lance (patrouille & défend la tribu)',
+    trade: 'architect',
+    minLevel: 1,
+    xpGain: 95,
+    kind: 'placeable',
+    cost: { wood: 4, stone: 4, flint: 2, rope: 2 },
+    modelKey: 'tribe_totem',
+    colliderRadius: 1.35,
+    hasNightLight: true,
+    lightY: 4.5,
+    lightColor: 0x3ce0aa,
+    lightIntensity: 4.0,
+    scale: 0.72,
+    yOffset: -0.06,
+    spawnsRole: 'guard',
+    spawnsCount: 1,
   },
   {
     id: 'build_arch',
     name: 'Arche en Pierre',
-    subtitle: 'Monument roman majestueux pour marquer votre village',
+    subtitle: 'Monument roman majestueux marquant votre tribu',
     trade: 'architect',
     minLevel: 2,
     xpGain: 110,
@@ -329,12 +493,12 @@ export const RECIPES: CraftRecipe[] = [
   {
     id: 'build_villa',
     name: 'Villa d’Outa',
-    subtitle: 'Grande maison à étage avec porche, jardinières et vue vallée',
+    subtitle: 'Grande maison-fort + 2 Gardes d’élite pour la tribu',
     trade: 'architect',
     minLevel: 2,
     xpGain: 210,
     kind: 'placeable',
-    cost: { plank: 10, cut_stone: 8, rope: 4, plant: 4, crystal: 2 },
+    cost: { plank: 10, cut_stone: 8, rope: 4, leather: 2, crystal: 2 },
     modelKey: 'house_villa',
     colliderRadius: 3.7,
     hasNightLight: true,
@@ -343,6 +507,8 @@ export const RECIPES: CraftRecipe[] = [
     lightIntensity: 6.2,
     scale: 1.0,
     yOffset: -0.26,
+    spawnsRole: 'guard',
+    spawnsCount: 2,
   },
 ];
 

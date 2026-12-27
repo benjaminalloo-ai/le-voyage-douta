@@ -4,38 +4,61 @@ import {
   RECIPES,
   REFINED_RESOURCE_ORDER,
   RESOURCES,
+  TOOL_MAP,
+  TOOLS,
   TRADES,
   xpForNextLevel,
   type CraftRecipe,
   type ResourceId,
+  type ToolDef,
   type TradeId,
+  type VillagerRole,
 } from '../core/craftingData';
+import { iconSvg } from '../core/icons';
 import type { CraftingSystem, PlacedBuildingRecord } from '../gameplay/craftingSystem';
+
+export type CraftTab = 'tools' | 'recipes' | 'trades' | 'village';
+
+const ROLE_LABELS: Record<VillagerRole, string> = {
+  lumberjack: 'Bûcheron',
+  stonemason: 'Tailleur',
+  herbalist: 'Herboriste',
+  fisher: 'Pêcheur',
+  guard: 'Garde',
+};
 
 export interface CraftUiCallbacks {
   onSelectSpecialty: (t: TradeId) => void;
   onCraftImmediate: (recipe: CraftRecipe) => void;
+  onCraftTool: (tool: ToolDef) => void;
+  onEquipTool: (uid: string) => void;
+  onEatFood: (res: ResourceId) => void;
   onStartPlace: (recipe: CraftRecipe) => void;
   onRotatePlace: (deltaRad: number) => void;
   onConfirmPlace: () => void;
   onCancelPlace: () => void;
   onTeleportBuilding: (b: PlacedBuildingRecord) => void;
   onDemolishBuilding: (b: PlacedBuildingRecord) => void;
+  getFriendlyVillagerCount: () => number;
 }
 
 /**
- * Self-contained mobile & tablet friendly Atelier panel (Materials, 5 Trade Specialties, Recipes, Village list)
- * plus bottom-center floating 3D placement bar.
+ * V5 Visual Inventory, Tools (with durability), Artisan Recipes, 5 Trades,
+ * Autonomous Village list, Storage Crate modal & floating 3D placement bar.
  */
 export class CraftUI {
   private drawerEl: HTMLElement;
   private placementBar: HTMLElement;
   private confirmBtn: HTMLButtonElement;
   private placeNameEl: HTMLElement;
-  private invStripEl: HTMLElement;
+  private invGridEl: HTMLElement;
   private bodyEl: HTMLElement;
   private buffPillEl: HTMLElement;
-  private tab: 'recipes' | 'trades' | 'village' = 'recipes';
+  private crateModalEl: HTMLElement;
+  private crateTitleEl: HTMLElement;
+  private crateBodyEl: HTMLElement;
+  private activeCrateUid: string | null = null;
+  private tab: CraftTab = 'recipes';
   private tradeFilter: TradeId | 'all' = 'all';
 
   constructor(
@@ -43,43 +66,66 @@ export class CraftUI {
     private crafting: CraftingSystem,
     private cb: CraftUiCallbacks
   ) {
-    // 1. Slide-out Atelier drawer (left side so Settings drawer stays clean on the right)
+    // 1. Slide-out Atelier, Sac & Métiers drawer
     this.drawerEl = document.createElement('div');
     this.drawerEl.className = 'craft-drawer';
     this.drawerEl.id = 'craft-drawer';
     this.drawerEl.innerHTML = `
       <div class="craft-head">
-        <span>Atelier & Métiers</span>
+        <span>${iconSvg('crate', 22)} Atelier & Inventaire</span>
         <button class="craft-close" id="craft-close" aria-label="Fermer">✕</button>
       </div>
-      <div class="inv-strip" id="inv-strip"></div>
-      <div class="chip-grid three" style="margin:8px 0 10px">
+      <div class="inv-hint">Touchez un aliment (baies, champi., viande, poisson) pour récupérer des PV</div>
+      <div class="inv-grid" id="inv-grid"></div>
+      <div class="chip-grid four" style="margin:10px 0 10px">
+        <button class="chip" data-ctab="tools">Outils</button>
         <button class="chip active" data-ctab="recipes">Fabriquer</button>
-        <button class="chip" data-ctab="trades">Métiers (5)</button>
+        <button class="chip" data-ctab="trades">Métiers</button>
         <button class="chip" data-ctab="village" id="ctab-village">Village (0)</button>
       </div>
       <div id="craft-body"></div>
     `;
     container.appendChild(this.drawerEl);
 
-    this.invStripEl = this.drawerEl.querySelector('#inv-strip')!;
+    this.invGridEl = this.drawerEl.querySelector('#inv-grid')!;
     this.bodyEl = this.drawerEl.querySelector('#craft-body')!;
 
     this.drawerEl.querySelector('#craft-close')!.addEventListener('click', () => this.close());
     this.drawerEl.querySelectorAll('[data-ctab]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.tab = (btn as HTMLElement).dataset.ctab as 'recipes' | 'trades' | 'village';
+        this.tab = (btn as HTMLElement).dataset.ctab as CraftTab;
         this.drawerEl.querySelectorAll('[data-ctab]').forEach((b) => b.classList.toggle('active', b === btn));
         this.render();
       });
     });
 
-    // 2. Floating bottom-center 3D placement bar
+    // 2. Storage Crate modal (deposit / withdraw items)
+    this.crateModalEl = document.createElement('div');
+    this.crateModalEl.className = 'crate-modal';
+    this.crateModalEl.id = 'crate-modal';
+    this.crateModalEl.innerHTML = `
+      <div class="crate-card">
+        <div class="craft-head">
+          <span id="crate-title">${iconSvg('crate', 24)} Caisse de stockage</span>
+          <button class="craft-close" id="crate-close" aria-label="Fermer">✕</button>
+        </div>
+        <div class="crate-body" id="crate-body"></div>
+      </div>
+    `;
+    container.appendChild(this.crateModalEl);
+    this.crateTitleEl = this.crateModalEl.querySelector('#crate-title')!;
+    this.crateBodyEl = this.crateModalEl.querySelector('#crate-body')!;
+    this.crateModalEl.querySelector('#crate-close')!.addEventListener('click', () => this.closeCrate());
+    this.crateModalEl.addEventListener('click', (e) => {
+      if (e.target === this.crateModalEl) this.closeCrate();
+    });
+
+    // 3. Floating bottom-center 3D placement bar
     this.placementBar = document.createElement('div');
     this.placementBar.className = 'placement-bar';
     this.placementBar.id = 'placement-bar';
     this.placementBar.innerHTML = `
-      <div class="place-title" id="place-name">Cabane de la Forêt</div>
+      <div class="place-title" id="place-name">Cabane du Bûcheron</div>
       <div class="place-btns">
         <button class="place-btn" id="place-rot-l" title="Pivoter gauche">⟲</button>
         <button class="place-btn" id="place-rot-r" title="Pivoter droite">⟳</button>
@@ -97,7 +143,7 @@ export class CraftUI {
     this.confirmBtn.addEventListener('click', () => this.cb.onConfirmPlace());
     this.placementBar.querySelector('#place-cancel')!.addEventListener('click', () => this.cb.onCancelPlace());
 
-    // 3. Compact elixir speed boost badge under camera bar when active
+    // 4. Compact elixir speed boost badge under camera bar when active
     this.buffPillEl = document.createElement('div');
     this.buffPillEl.className = 'buff-pill';
     this.buffPillEl.style.display = 'none';
@@ -109,19 +155,21 @@ export class CraftUI {
   public toggle(): void {
     const open = this.drawerEl.classList.toggle('open');
     if (open) {
+      this.closeCrate();
       this.cb.onCancelPlace();
       document.getElementById('drawer')?.classList.remove('open');
       this.render();
     }
   }
 
-  public open(tab?: 'recipes' | 'trades' | 'village'): void {
+  public open(tab?: CraftTab): void {
     if (tab) {
       this.tab = tab;
       this.drawerEl.querySelectorAll('[data-ctab]').forEach((b) => {
         b.classList.toggle('active', (b as HTMLElement).dataset.ctab === tab);
       });
     }
+    this.closeCrate();
     this.cb.onCancelPlace();
     document.getElementById('drawer')?.classList.remove('open');
     this.drawerEl.classList.add('open');
@@ -134,6 +182,25 @@ export class CraftUI {
 
   public isOpen(): boolean {
     return this.drawerEl.classList.contains('open');
+  }
+
+  public openCrate(uid: string, title = 'Caisse de stockage'): void {
+    this.close();
+    this.cb.onCancelPlace();
+    document.getElementById('drawer')?.classList.remove('open');
+    this.activeCrateUid = uid;
+    this.crateTitleEl.innerHTML = `${iconSvg('crate', 24)} ${title}`;
+    this.crateModalEl.classList.add('open');
+    this.renderCrate();
+  }
+
+  public closeCrate(): void {
+    this.activeCrateUid = null;
+    this.crateModalEl.classList.remove('open');
+  }
+
+  public isCrateOpen(): boolean {
+    return this.crateModalEl.classList.contains('open');
   }
 
   public updatePlacementBar(activeName: string | null, canPlace: boolean): void {
@@ -156,20 +223,191 @@ export class CraftUI {
     }
   }
 
+  private renderCrate(): void {
+    if (!this.activeCrateUid) return;
+    const uid = this.activeCrateUid;
+    const stock = this.crafting.getCrateStock(uid);
+    const allRes = [...RAW_RESOURCE_ORDER, ...REFINED_RESOURCE_ORDER];
+    this.crateBodyEl.innerHTML = '';
+
+    for (const id of allRes) {
+      const def = RESOURCES[id];
+      const invQty = this.crafting.getResourceCount(id);
+      const boxQty = stock[id] || 0;
+      const row = document.createElement('div');
+      row.className = 'crate-row';
+      row.innerHTML = `
+        <div class="crate-res">
+          ${iconSvg(id, 28)}
+          <div>
+            <strong>${def.shortName}</strong>
+            <small>Sac : <b>${invQty}</b> · Caisse : <b>${boxQty}</b></small>
+          </div>
+        </div>
+        <div class="crate-btns">
+          <button class="crate-btn dep" data-act="dep1" ${invQty < 1 ? 'disabled' : ''}>+1</button>
+          <button class="crate-btn dep" data-act="dep5" ${invQty < 1 ? 'disabled' : ''}>+5</button>
+          <button class="crate-btn wdr" data-act="wdr1" ${boxQty < 1 ? 'disabled' : ''}>−1</button>
+          <button class="crate-btn wdr" data-act="wdrAll" ${boxQty < 1 ? 'disabled' : ''}>Tout</button>
+        </div>
+      `;
+      row.querySelector('[data-act="dep1"]')?.addEventListener('click', () => {
+        this.crafting.depositToCrate(uid, id, 1);
+        this.renderCrate();
+        this.render();
+      });
+      row.querySelector('[data-act="dep5"]')?.addEventListener('click', () => {
+        this.crafting.depositToCrate(uid, id, 5);
+        this.renderCrate();
+        this.render();
+      });
+      row.querySelector('[data-act="wdr1"]')?.addEventListener('click', () => {
+        this.crafting.withdrawFromCrate(uid, id, 1);
+        this.renderCrate();
+        this.render();
+      });
+      row.querySelector('[data-act="wdrAll"]')?.addEventListener('click', () => {
+        this.crafting.withdrawFromCrate(uid, id, boxQty);
+        this.renderCrate();
+        this.render();
+      });
+      this.crateBodyEl.appendChild(row);
+    }
+  }
+
+  private recipeIconId(r: CraftRecipe): string {
+    if (r.outputItem) return r.outputItem;
+    if (r.isStorageCrate) return 'crate';
+    if (r.spawnsRole === 'guard') return 'tool_spear';
+    if (r.spawnsRole === 'fisher') return 'tool_rod';
+    if (r.spawnsRole) return 'villager';
+    if (r.kind === 'elixir') return 'berry';
+    return 'plank';
+  }
+
   public render(): void {
     const villageTab = this.drawerEl.querySelector('#ctab-village');
     if (villageTab) villageTab.textContent = `Village (${this.crafting.buildings.length})`;
 
-    // Inventory strip (compact pills for all raw + refined materials)
-    this.invStripEl.innerHTML = [...RAW_RESOURCE_ORDER, ...REFINED_RESOURCE_ORDER]
-      .map((id) => {
-        const def = RESOURCES[id];
-        const qty = this.crafting.getResourceCount(id);
-        return `<span class="inv-pill" title="${def.name}"><i style="background:${def.color}"></i>${def.shortName} <b>${qty}</b></span>`;
-      })
-      .join('');
+    // Visual Illustrated SVG Inventory Grid
+    this.invGridEl.innerHTML = '';
+    const allRes = [...RAW_RESOURCE_ORDER, ...REFINED_RESOURCE_ORDER];
+    for (const id of allRes) {
+      const def = RESOURCES[id];
+      const qty = this.crafting.getResourceCount(id);
+      const isEdible = Boolean(def.healAmount);
+      const slot = document.createElement('button');
+      slot.type = 'button';
+      slot.className = `inv-slot${qty > 0 ? '' : ' empty'}${isEdible && qty > 0 ? ' edible' : ''}`;
+      slot.title = isEdible
+        ? `${def.name} (+${def.healAmount} PV — toucher pour manger)`
+        : def.name;
+      slot.innerHTML = `
+        <span class="inv-ico">${iconSvg(id, 28)}</span>
+        <span class="inv-qty">${qty}</span>
+        <span class="inv-lbl">${def.shortName}</span>
+        ${isEdible && qty > 0 ? `<span class="inv-heal">+${def.healAmount}</span>` : ''}
+      `;
+      if (isEdible && qty > 0) {
+        slot.addEventListener('click', () => {
+          this.cb.onEatFood(id);
+          this.render();
+        });
+      }
+      this.invGridEl.appendChild(slot);
+    }
 
     this.bodyEl.innerHTML = '';
+
+    if (this.tab === 'tools') {
+      const ownedHead = document.createElement('div');
+      ownedHead.className = 'drawer-subhead';
+      ownedHead.textContent = `Mes outils (${this.crafting.tools.length})`;
+      this.bodyEl.appendChild(ownedHead);
+
+      if (this.crafting.tools.length === 0) {
+        const emp = document.createElement('p');
+        emp.className = 'craft-empty';
+        emp.textContent = 'Aucun outil dans le sac — forgez-en un ci-dessous !';
+        this.bodyEl.appendChild(emp);
+      } else {
+        const ownedList = document.createElement('div');
+        ownedList.className = 'craft-list';
+        for (const inst of this.crafting.tools) {
+          const def = TOOL_MAP[inst.toolId];
+          const pct = Math.max(0, Math.min(100, Math.round((inst.durability / inst.maxDurability) * 100)));
+          const barCol = pct > 50 ? '#4ce3a8' : pct > 25 ? '#f4b942' : '#f06277';
+          const isEq = this.crafting.equippedToolUid === inst.uid;
+          const isPassive = Boolean(def.damageReduction);
+          const card = document.createElement('div');
+          card.className = `recipe-card tool-owned${isEq ? ' equipped' : ''}`;
+          card.innerHTML = `
+            <div class="trade-row">
+              <div class="recipe-ico-box">${iconSvg(def.id, 30)}</div>
+              <div style="flex:1;min-width:0">
+                <strong>${def.name}</strong>
+                <small>${isPassive ? 'Bouclier passif (-45 % dégâts)' : `${def.damage} dég. · Durabilité ${inst.durability}/${inst.maxDurability}`}</small>
+                <div class="xp-bar"><div class="xp-fill" style="width:${pct}%;background:${barCol}"></div></div>
+              </div>
+              ${
+                isPassive
+                  ? `<span class="trade-badge" style="border-color:#4cc29c;color:#a9f5d0">Actif</span>`
+                  : `<button class="craft-action${isEq ? ' eq-active' : ''}">${isEq ? 'Équipé' : 'Équiper'}</button>`
+              }
+            </div>
+          `;
+          if (!isPassive) {
+            card.querySelector('button')?.addEventListener('click', () => {
+              this.cb.onEquipTool(inst.uid);
+              this.render();
+            });
+          }
+          ownedList.appendChild(card);
+        }
+        this.bodyEl.appendChild(ownedList);
+      }
+
+      const forgeHead = document.createElement('div');
+      forgeHead.className = 'drawer-subhead';
+      forgeHead.style.marginTop = '12px';
+      forgeHead.textContent = 'Forger un outil (usure réelle)';
+      this.bodyEl.appendChild(forgeHead);
+
+      const forgeList = document.createElement('div');
+      forgeList.className = 'craft-list';
+      for (const t of TOOLS) {
+        const can = this.crafting.canCraftTool(t);
+        const costHtml = Object.entries(t.cost)
+          .map(([k, amt]) => {
+            const rid = k as ResourceId;
+            const have = this.crafting.getResourceCount(rid);
+            const ok = have >= (amt || 0);
+            return `<span class="cost-tag${ok ? ' ok' : ''}">${iconSvg(rid, 14)} ${have}/${amt}</span>`;
+          })
+          .join('');
+        const card = document.createElement('div');
+        card.className = 'recipe-card';
+        card.innerHTML = `
+          <div class="trade-row">
+            <div class="recipe-ico-box">${iconSvg(t.id, 30)}</div>
+            <div style="flex:1;min-width:0">
+              <strong>${t.name}</strong>
+              <small>${t.subtitle}</small>
+              <div class="cost-row">${costHtml}</div>
+            </div>
+            <button class="craft-action${can ? '' : ' disabled'}" ${can ? '' : 'disabled'}>Forger</button>
+          </div>
+        `;
+        card.querySelector('button')!.addEventListener('click', () => {
+          if (!can) return;
+          this.cb.onCraftTool(t);
+          this.render();
+        });
+        forgeList.appendChild(card);
+      }
+      this.bodyEl.appendChild(forgeList);
+      return;
+    }
 
     if (this.tab === 'trades') {
       const list = document.createElement('div');
@@ -203,9 +441,16 @@ export class CraftUI {
     }
 
     if (this.tab === 'village') {
+      const vHead = document.createElement('div');
+      vHead.className = 'drawer-subhead';
+      vHead.innerHTML = `${iconSvg('villager', 20)} Villageois autonomes : <b>${this.cb.getFriendlyVillagerCount()}</b>`;
+      this.bodyEl.appendChild(vHead);
+
       if (this.crafting.buildings.length === 0) {
-        this.bodyEl.innerHTML =
-          '<p class="craft-empty">Aucune construction posée pour l’instant. Choisissez un objet ou une maison dans l’onglet Fabriquer !</p>';
+        const emp = document.createElement('p');
+        emp.className = 'craft-empty';
+        emp.textContent = 'Construisez une cabane, un atelier, une herboristerie ou un poste de garde pour recruter des villageois autonomes !';
+        this.bodyEl.appendChild(emp);
         return;
       }
       const list = document.createElement('div');
@@ -215,16 +460,25 @@ export class CraftUI {
         if (!recipe) continue;
         const row = document.createElement('div');
         row.className = 'poi-item';
+        const roleBadge = recipe.spawnsRole
+          ? `<span class="role-badge">+${recipe.spawnsCount ?? 1} ${ROLE_LABELS[recipe.spawnsRole]}</span>`
+          : recipe.isStorageCrate
+            ? `<span class="role-badge crate">Coffre</span>`
+            : '';
         row.innerHTML = `
           <div>
-            <strong>${recipe.name}</strong>
+            <strong>${recipe.name} ${roleBadge}</strong>
             <small>x: ${Math.round(b.x)} · z: ${Math.round(b.z)}</small>
           </div>
           <div style="display:flex;gap:6px">
-            <button class="poi-tp" data-act="go">Y aller</button>
-            <button class="poi-tp danger" data-act="del" title="Rembourse 100 % des matériaux">Retirer</button>
+            ${recipe.isStorageCrate ? '<button class="poi-tp" data-act="open">Ouvrir</button>' : ''}
+            <button class="poi-tp" data-act="go">Aller</button>
+            <button class="poi-tp danger" data-act="del" title="Rembourse 100 % des matériaux">✕</button>
           </div>
         `;
+        row.querySelector('[data-act="open"]')?.addEventListener('click', () => {
+          this.openCrate(b.uid, recipe.name);
+        });
         row.querySelector('[data-act="go"]')!.addEventListener('click', () => {
           this.cb.onTeleportBuilding(b);
           this.close();
@@ -239,7 +493,7 @@ export class CraftUI {
       return;
     }
 
-    // Recipes tab with trade filter chips
+    // Recipes tab with trade filter chips & rich SVG icons
     const filterRow = document.createElement('div');
     filterRow.className = 'filter-row';
     const filters: { id: TradeId | 'all'; label: string }[] = [
@@ -269,15 +523,19 @@ export class CraftUI {
           const rid = k as ResourceId;
           const have = this.crafting.getResourceCount(rid);
           const enough = have >= (amt || 0);
-          return `<span class="cost-tag${enough ? ' ok' : ''}">${RESOURCES[rid].shortName} ${have}/${amt}</span>`;
+          return `<span class="cost-tag${enough ? ' ok' : ''}">${iconSvg(rid, 14)} ${have}/${amt}</span>`;
         })
         .join('');
+      const roleTag = r.spawnsRole
+        ? `<span class="role-badge">+${r.spawnsCount ?? 1} ${ROLE_LABELS[r.spawnsRole]}</span>`
+        : '';
       const card = document.createElement('div');
       card.className = 'recipe-card';
       card.innerHTML = `
         <div class="trade-row">
-          <div>
-            <strong>${r.name}</strong>
+          <div class="recipe-ico-box">${iconSvg(this.recipeIconId(r), 28)}</div>
+          <div style="flex:1;min-width:0">
+            <strong>${r.name} ${roleTag}</strong>
             <small>${r.subtitle}</small>
             <div class="cost-row">
               <span class="trade-badge" style="border-color:${tDef.color};color:${tDef.color}">${tDef.name} Nv.${r.minLevel}</span>
@@ -285,7 +543,7 @@ export class CraftUI {
             </div>
           </div>
           <button class="craft-action${check.ok ? '' : ' disabled'}" ${check.ok ? '' : 'disabled'}>
-            ${r.kind === 'placeable' ? 'Placer' : 'Fabriquer'}
+            ${r.kind === 'placeable' ? 'Placer' : 'Créer'}
           </button>
         </div>
       `;

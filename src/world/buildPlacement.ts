@@ -102,7 +102,19 @@ export class BuildPlacementManager {
     g.scale.setScalar(recipe.scale ?? 1.0);
 
     for (const p of parts) {
-      const mesh = new THREE.Mesh(p.geometry, p.material);
+      let mat = p.material;
+      if (recipe.id === 'build_guard_post') {
+        const mn = (mat.name || '').toLowerCase();
+        if (mn.includes('banner') || mn.includes('glow')) {
+          mat = mat.clone();
+          mat.color.setHex(0x3ce0aa);
+          if (mn.includes('glow')) {
+            mat.emissive.setHex(0x3ce0aa);
+            mat.emissiveIntensity = 1.05;
+          }
+        }
+      }
+      const mesh = new THREE.Mesh(p.geometry, mat);
       mesh.castShadow = !p.isFoliage && !p.isFlower;
       mesh.receiveShadow = true;
       g.add(mesh);

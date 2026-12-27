@@ -11,11 +11,15 @@ import {
   type WorldState,
 } from '../core/types';
 import { clamp } from '../core/noise';
+import { iconSvg } from '../core/icons';
+import { RESOURCES, type ResourceId } from '../core/craftingData';
 import type { PlayerController } from '../player/playerController';
 import { SPECIES_CATALOG, type ExplorationSystem } from '../gameplay/exploration';
 
+export type ContextActionKind = 'harvest' | 'attack' | 'crate' | 'fish' | 'bite';
+
 export interface HudCallbacks {
-  onEnter: () => void;
+  onEnter: (enemyTribeCount: number) => void;
   onQualityChange: (q: QualityId) => void;
   onSeasonSelect: (s: SeasonId) => void;
   onWeatherSelect: (w: WeatherId) => void;
@@ -33,6 +37,10 @@ export interface HudCallbacks {
   onInteract: () => void;
   onHarvest: () => void;
   onToggleCraft: () => void;
+  onToggleMap: () => void;
+  onCycleTool: () => void;
+  onQuickEat: () => void;
+  onRestartNewGame: (enemyTribeCount: number) => void;
   onTeleport: (poi: PointOfInterest) => void;
 }
 
@@ -53,9 +61,9 @@ const WEATHER_LABELS: Record<WeatherId, string> = {
 const CAMERA_ORDER: CameraPresetId[] = ['close', 'balanced', 'far', 'cinematic', 'first_person'];
 
 const SVG_SPEAKER_ON =
-  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+  '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
 const SVG_SPEAKER_OFF =
-  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
+  '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
 
 export class GameHUD {
   private root: HTMLElement;
@@ -65,6 +73,9 @@ export class GameHUD {
   private enterBtn!: HTMLButtonElement;
   private hudWrap!: HTMLElement;
   private statusText!: HTMLElement;
+  private hpFillEl!: HTMLElement;
+  private hpLabelEl!: HTMLElement;
+  private tribeBadgeEl!: HTMLElement;
   private compassEl!: HTMLElement;
   private bannerEl!: HTMLElement;
   private bannerKicker!: HTMLElement;
@@ -89,7 +100,12 @@ export class GameHUD {
   private joyHintEl!: HTMLElement;
   private poiListEl!: HTMLElement;
   private poiCountEl!: HTMLElement;
+  private hotbarToolBtn!: HTMLButtonElement;
+  private hotbarShieldEl!: HTMLElement;
+  private hotbarFoodBtn!: HTMLButtonElement;
+  private endOverlayEl!: HTMLElement;
   private journalTab: 'pois' | 'species' = 'pois';
+  private selectedEnemyCount = 1;
 
   private bannerTimer = 0;
   private joyTouchId: number | null = null;
@@ -102,6 +118,7 @@ export class GameHUD {
   private mouseDrag = false;
   private lastInteractPoiId: string | null = null;
   private lastHarvestKey: string | null = null;
+  private lastHotbarKey = '';
   private compassMarks: { el: HTMLElement; yawOffset?: number; poi?: PointOfInterest }[] = [];
 
   constructor(
@@ -117,12 +134,23 @@ export class GameHUD {
     this.syncDrawerUi();
   }
 
+  public getSelectedEnemyCount(): number {
+    return this.selectedEnemyCount;
+  }
+
+  public setSelectedEnemyCount(count: number): void {
+    this.selectedEnemyCount = Math.max(0, Math.min(3, Math.floor(count)));
+    this.root.querySelectorAll('[data-ai-count]').forEach((el) => {
+      el.classList.toggle('active', Number((el as HTMLElement).dataset.aiCount) === this.selectedEnemyCount);
+    });
+  }
+
   private haptic(pattern: number | number[] = 10): void {
     if (!this.state.hapticsEnabled) return;
     try {
       navigator.vibrate?.(pattern);
     } catch {
-      // Ignore unsupported browsers (e.g. iOS Safari)
+      // Ignore unsupported browsers
     }
   }
 
@@ -132,7 +160,18 @@ export class GameHUD {
         <div class="brand-card">
           <img class="brand-icon" src="./icons/icon-192.png" alt="Le Voyage d'Outa" />
           <h1 class="brand-title">Le Voyage d'Outa</h1>
-          <p class="brand-sub">Explorez une grande forêt stylisée, ses plaines fleuries, ses rivières cristallines et ses cascades au fil des saisons et du ciel.</p>
+          <p class="brand-sub">Explorez la vallée, récoltez, chassez, pêchez, bâtissez votre village autonome et défendez votre tribu !</p>
+
+          <div class="ai-setup" id="ai-setup">
+            <div class="ai-setup-title">Adversaires IA (objectif : vaincre les tribus rivales)</div>
+            <div class="ai-chips">
+              <button type="button" class="ai-chip" data-ai-count="0">0 · Libre</button>
+              <button type="button" class="ai-chip active" data-ai-count="1">1 tribu</button>
+              <button type="button" class="ai-chip" data-ai-count="2">2 tribus</button>
+              <button type="button" class="ai-chip" data-ai-count="3">3 tribus</button>
+            </div>
+          </div>
+
           <div class="progress-wrap"><div class="progress-bar" id="progress-bar"></div></div>
           <div class="progress-label" id="progress-label">Préparation du monde…</div>
           <button class="enter-btn" id="enter-btn" style="display:none">Entrer dans la forêt</button>
@@ -147,10 +186,18 @@ export class GameHUD {
 
         <div class="top-hud">
           <div class="top-left-stack">
-            <div class="pill status-pill" id="status-text">10:30 · Printemps</div>
+            <div class="status-row">
+              <div class="pill status-pill" id="status-text">09:36 · Printemps</div>
+              <div class="hp-pill" id="hp-pill">
+                ${iconSvg('heart', 18)}
+                <div class="hp-bar-wrap"><div class="hp-bar-fill" id="hp-bar-fill"></div></div>
+                <span id="hp-label">100/100 · Nv.1</span>
+              </div>
+              <div class="pill tribe-pill" id="tribe-badge" style="display:none"></div>
+            </div>
             <div class="cam-bar" id="cam-bar">
               <button class="cam-pill-btn" id="btn-cam-cycle" title="Changer la caméra (C)">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
                 <span id="cam-short-label">Normal</span>
               </button>
               <button class="cam-zoom-btn" id="btn-zoom-in" title="Zoomer (+)" aria-label="Zoomer">+</button>
@@ -164,15 +211,18 @@ export class GameHUD {
           <div class="compass" id="compass"><div class="compass-center"></div></div>
 
           <div class="top-actions">
-            <button class="icon-btn" id="btn-craft" title="Atelier & Métiers (B)" aria-label="Atelier et Métiers">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+            <button class="icon-btn" id="btn-craft" title="Inventaire, Outils & Atelier (B)" aria-label="Inventaire et Atelier">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+            </button>
+            <button class="icon-btn" id="btn-map" title="Carte tactique (M)" aria-label="Carte tactique">
+              ${iconSvg('map', 24)}
             </button>
             <button class="icon-btn" id="btn-photo" title="Mode Photo" aria-label="Mode Photo">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
             </button>
             <button class="icon-btn" id="btn-mute" title="Son" aria-label="Son">${SVG_SPEAKER_ON}</button>
             <button class="icon-btn" id="btn-menu" title="Monde et Carnet" aria-label="Monde et Carnet">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.4 1.08H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.4 1.08H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             </button>
           </div>
         </div>
@@ -183,12 +233,25 @@ export class GameHUD {
           <div class="banner-sub" id="banner-sub"></div>
         </div>
 
+        <!-- Bottom-Center Tool & Quick-Eat Hotbar -->
+        <div class="hotbar" id="hotbar">
+          <button type="button" class="hotbar-slot" id="hotbar-tool" title="Changer d'outil (T)">
+            ${iconSvg('tool_spear', 30)}
+          </button>
+          <div class="hotbar-slot shield" id="hotbar-shield" style="display:none" title="Bouclier actif (-45 % dégâts)">
+            ${iconSvg('tool_shield', 26)}
+          </div>
+          <button type="button" class="hotbar-slot food" id="hotbar-food" title="Manger pour se soigner (H)">
+            ${iconSvg('berry', 28)}
+          </button>
+        </div>
+
         <div class="action-pad">
           <button class="pad-btn harvest" id="btn-harvest" style="display:none">Récolter</button>
           <button class="pad-btn interact" id="btn-interact" style="display:none">Observer</button>
           <div class="action-row">
             <button class="pad-btn small" id="btn-recenter" title="Recentrer caméra (double-tap)" aria-label="Recentrer caméra">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></svg>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></svg>
             </button>
             <button class="pad-btn small" id="btn-autorun" title="Course auto" aria-label="Course auto"><span class="glyph">▶</span></button>
             <button class="pad-btn" id="btn-jump" aria-label="Saut"><span class="glyph">↑</span><span>Saut</span></button>
@@ -231,10 +294,10 @@ export class GameHUD {
           <div class="drawer-section">
             <div class="drawer-title">
               <span>Heure du jour</span>
-              <span id="time-val">10:30</span>
+              <span id="time-val">09:36</span>
             </div>
             <div class="slider-row">
-              <input type="range" id="time-slider" min="0" max="24" step="0.1" value="10.5" />
+              <input type="range" id="time-slider" min="0" max="24" step="0.1" value="9.6" />
             </div>
             <div class="chip-grid" style="margin-top:8px">
               <button class="chip" id="chip-auto-time">Cycle jour/nuit</button>
@@ -279,8 +342,9 @@ export class GameHUD {
           </div>
         </div>
 
+        <div class="end-overlay" id="end-overlay"></div>
         <div class="rotate-hint">↻ Tournez votre téléphone en paysage pour un confort optimal</div>
-        <div class="hint-desktop">ZQSD : marcher · E : récolter · B : atelier · C : caméra · Molette : zoom · Espace : saut</div>
+        <div class="hint-desktop">ZQSD : marcher · E : action · B : sac/outils · T : outil · H : manger · M : carte · C : caméra</div>
         <div class="fps-badge" id="fps-badge" style="display:none">-- FPS</div>
       </div>
     `;
@@ -291,6 +355,9 @@ export class GameHUD {
     this.enterBtn = this.root.querySelector('#enter-btn')!;
     this.hudWrap = this.root.querySelector('#hud-wrap')!;
     this.statusText = this.root.querySelector('#status-text')!;
+    this.hpFillEl = this.root.querySelector('#hp-bar-fill')!;
+    this.hpLabelEl = this.root.querySelector('#hp-label')!;
+    this.tribeBadgeEl = this.root.querySelector('#tribe-badge')!;
     this.compassEl = this.root.querySelector('#compass')!;
     this.bannerEl = this.root.querySelector('#banner')!;
     this.bannerKicker = this.root.querySelector('#banner-kicker')!;
@@ -315,8 +382,20 @@ export class GameHUD {
     this.joyHintEl = this.root.querySelector('#joy-hint')!;
     this.poiListEl = this.root.querySelector('#poi-list')!;
     this.poiCountEl = this.root.querySelector('#poi-count')!;
+    this.hotbarToolBtn = this.root.querySelector('#hotbar-tool')!;
+    this.hotbarShieldEl = this.root.querySelector('#hotbar-shield')!;
+    this.hotbarFoodBtn = this.root.querySelector('#hotbar-food')!;
+    this.endOverlayEl = this.root.querySelector('#end-overlay')!;
 
-    // Build compass ticks
+    // AI opponent chips on welcome screen
+    this.root.querySelectorAll('[data-ai-count]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.haptic(8);
+        this.setSelectedEnemyCount(Number((btn as HTMLElement).dataset.aiCount));
+      });
+    });
+
+    // Compass ticks
     const cardinals: [string, number][] = [
       ['N', 0],
       ['E', -Math.PI / 2],
@@ -339,7 +418,7 @@ export class GameHUD {
       this.compassMarks.push({ el, poi });
     }
 
-    // Build camera preset chips
+    // Camera preset chips
     const cGrid = this.root.querySelector('#camera-chips')!;
     CAMERA_ORDER.forEach((p) => {
       const b = document.createElement('button');
@@ -354,7 +433,7 @@ export class GameHUD {
       cGrid.appendChild(b);
     });
 
-    // Build season chips
+    // Season chips
     const sGrid = this.root.querySelector('#season-chips')!;
     (['spring', 'summer', 'autumn', 'winter'] as SeasonId[]).forEach((s) => {
       const b = document.createElement('button');
@@ -369,7 +448,7 @@ export class GameHUD {
       sGrid.appendChild(b);
     });
 
-    // Build weather chips
+    // Weather chips
     const wGrid = this.root.querySelector('#weather-chips')!;
     (['clear', 'breeze', 'fog', 'rain'] as WeatherId[]).forEach((w) => {
       const b = document.createElement('button');
@@ -384,7 +463,7 @@ export class GameHUD {
       wGrid.appendChild(b);
     });
 
-    // Build quality chips
+    // Quality chips
     const qGrid = this.root.querySelector('#quality-chips')!;
     (['eco', 'balanced', 'ultra'] as QualityId[]).forEach((q) => {
       const b = document.createElement('button');
@@ -399,15 +478,19 @@ export class GameHUD {
       qGrid.appendChild(b);
     });
 
-    // Action button listeners
+    // Buttons
     this.enterBtn.onclick = () => {
       this.haptic(12);
       this.loadingEl.classList.add('hidden');
-      this.cb.onEnter();
+      this.cb.onEnter(this.selectedEnemyCount);
     };
     this.root.querySelector('#btn-craft')!.addEventListener('click', () => {
       this.haptic(8);
       this.cb.onToggleCraft();
+    });
+    this.root.querySelector('#btn-map')!.addEventListener('click', () => {
+      this.haptic(8);
+      this.cb.onToggleMap();
     });
     this.root.querySelector('#btn-menu')!.addEventListener('click', () => {
       this.haptic(8);
@@ -425,6 +508,14 @@ export class GameHUD {
       this.cb.onToggleMute();
       this.muteBtn.innerHTML = this.state.muted ? SVG_SPEAKER_OFF : SVG_SPEAKER_ON;
     };
+    this.hotbarToolBtn.addEventListener('click', () => {
+      this.haptic(8);
+      this.cb.onCycleTool();
+    });
+    this.hotbarFoodBtn.addEventListener('click', () => {
+      this.haptic(10);
+      this.cb.onQuickEat();
+    });
     this.root.querySelector('#btn-jump')!.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       this.haptic(12);
@@ -450,7 +541,6 @@ export class GameHUD {
       this.cb.onHarvest();
     });
 
-    // Quick camera cycle & zoom buttons
     this.camPresetBtn.onclick = () => {
       this.haptic(8);
       const next = this.player.cycleCameraPreset();
@@ -488,7 +578,6 @@ export class GameHUD {
       this.syncDrawerUi();
     });
 
-    // Mobile & tablet touch settings controls
     this.sensSlider.addEventListener('input', () => {
       this.state.touchSensitivity = parseFloat(this.sensSlider.value);
       this.sensVal.textContent = `${this.state.touchSensitivity.toFixed(1)}×`;
@@ -545,7 +634,6 @@ export class GameHUD {
       this.syncDrawerUi();
     });
 
-    // Journal tab switching
     const tabPois = this.root.querySelector('#tab-pois')!;
     const tabSpecies = this.root.querySelector('#tab-species')!;
     tabPois.addEventListener('click', () => {
@@ -570,7 +658,6 @@ export class GameHUD {
     const moveZone = this.root.querySelector('#touch-left') as HTMLElement;
     const camZone = this.root.querySelector('#touch-right') as HTMLElement;
 
-    // Adaptive floating virtual joystick — smoothly drags its center if thumb travels past maxR!
     moveZone.addEventListener('touchstart', (e) => {
       if (this.joyTouchId !== null || e.changedTouches.length === 0) return;
       const t = e.changedTouches[0];
@@ -591,8 +678,6 @@ export class GameHUD {
         let dx = t.clientX - this.joyOrigin.x;
         let dy = t.clientY - this.joyOrigin.y;
         const dist = Math.hypot(dx, dy);
-
-        // Dynamic follow-origin so long glides feel fluid on both compact phones and wide tablets!
         if (dist > maxR * 1.18) {
           const pull = dist - maxR * 1.18;
           this.joyOrigin.x += (dx / dist) * pull;
@@ -602,7 +687,6 @@ export class GameHUD {
           dx = t.clientX - this.joyOrigin.x;
           dy = t.clientY - this.joyOrigin.y;
         }
-
         const clamped = Math.min(Math.hypot(dx, dy), maxR);
         const curDist = Math.hypot(dx, dy);
         const nx = curDist > 0.1 ? (dx / curDist) * clamped : 0;
@@ -630,7 +714,6 @@ export class GameHUD {
     moveZone.addEventListener('touchend', endJoy);
     moveZone.addEventListener('touchcancel', endJoy);
 
-    // Camera zone: uses e.targetTouches (NOT e.touches!) so left-thumb movement + right-thumb orbit NEVER conflict!
     camZone.addEventListener('touchstart', (e) => {
       if (e.targetTouches.length === 2) {
         const a = e.targetTouches[0];
@@ -672,7 +755,6 @@ export class GameHUD {
       if (e.targetTouches.length < 2) this.pinchDist = null;
       for (const t of Array.from(e.changedTouches)) {
         if (t.identifier === this.camTouchId) {
-          // Detect quick double-tap to smoothly recenter camera behind Outa!
           const dtTap = performance.now() - this.camTapStart.t;
           const moved = Math.hypot(t.clientX - this.camTapStart.x, t.clientY - this.camTapStart.y);
           if (dtTap < 240 && moved < 14) {
@@ -692,9 +774,8 @@ export class GameHUD {
     camZone.addEventListener('touchend', endCam);
     camZone.addEventListener('touchcancel', endCam);
 
-    // Desktop mouse drag + wheel zoom
     const onDown = (e: MouseEvent) => {
-      if ((e.target as HTMLElement).closest('.drawer, .craft-drawer, .placement-bar, .cam-bar, .top-actions, button, input')) return;
+      if ((e.target as HTMLElement).closest('.drawer, .craft-drawer, .crate-modal, .end-overlay, .gta-minimap, .hotbar, .placement-bar, .cam-bar, .top-actions, button, input')) return;
       this.mouseDrag = true;
       this.camLast = { x: e.clientX, y: e.clientY };
     };
@@ -717,7 +798,7 @@ export class GameHUD {
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
     window.addEventListener('wheel', (e) => {
-      if ((e.target as HTMLElement).closest('.drawer, .craft-drawer')) return;
+      if ((e.target as HTMLElement).closest('.drawer, .craft-drawer, .crate-modal')) return;
       this.player.zoomBy(e.deltaY * 0.015);
     }, { passive: true });
   }
@@ -738,16 +819,157 @@ export class GameHUD {
     this.bannerTimer = duration;
   }
 
-  public setHarvestTarget(label: string | null, colorHex = '#4cc29c'): void {
-    const key = label ? `${label}:${colorHex}` : null;
+  public updateVitals(
+    hp: number,
+    maxHp: number,
+    level: number,
+    villagers: number,
+    aliveTribes: number,
+    totalTribes: number
+  ): void {
+    const pct = Math.max(0, Math.min(100, Math.round((hp / maxHp) * 100)));
+    this.hpFillEl.style.width = `${pct}%`;
+    this.hpFillEl.style.background =
+      pct > 50 ? 'linear-gradient(90deg, #43d69c, #64efbc)' : pct > 25 ? '#f4b942' : '#ef4c64';
+    this.hpLabelEl.textContent = `${Math.ceil(hp)}/${maxHp} · Nv.${level}`;
+
+    if (totalTribes > 0 || villagers > 0) {
+      this.tribeBadgeEl.style.display = 'flex';
+      const tribeTxt =
+        totalTribes > 0
+          ? `${iconSvg('trophy', 16)} ${aliveTribes}/${totalTribes}`
+          : '';
+      const vilTxt = `${iconSvg('villager', 16)} ${villagers}`;
+      this.tribeBadgeEl.innerHTML = `${vilTxt}${tribeTxt ? `<span class="sep">·</span>${tribeTxt}` : ''}`;
+    } else {
+      this.tribeBadgeEl.style.display = 'none';
+    }
+  }
+
+  public updateHotbar(
+    toolId: string | null,
+    toolName: string,
+    durability: number,
+    maxDurability: number,
+    hasShield: boolean,
+    bestFood: ResourceId | null,
+    foodCount: number
+  ): void {
+    const key = `${toolId}|${durability}|${maxDurability}|${hasShield}|${bestFood}|${foodCount}`;
+    if (key === this.lastHotbarKey) return;
+    this.lastHotbarKey = key;
+
+    if (toolId) {
+      const pct = Math.max(0, Math.min(100, Math.round((durability / maxDurability) * 100)));
+      const barCol = pct > 50 ? '#4ce3a8' : pct > 25 ? '#f4b942' : '#f06277';
+      this.hotbarToolBtn.innerHTML = `
+        ${iconSvg(toolId, 30)}
+        <span class="hb-dur"><i style="width:${pct}%;background:${barCol}"></i></span>
+        <span class="hb-sub">${durability}/${maxDurability}</span>
+      `;
+      this.hotbarToolBtn.title = `${toolName} (${durability}/${maxDurability}) — toucher pour changer`;
+    } else {
+      this.hotbarToolBtn.innerHTML = `${iconSvg('sword', 26)}<span class="hb-sub">Mains</span>`;
+    }
+
+    this.hotbarShieldEl.style.display = hasShield ? 'flex' : 'none';
+
+    if (bestFood && foodCount > 0) {
+      const fd = RESOURCES[bestFood];
+      this.hotbarFoodBtn.classList.remove('empty');
+      this.hotbarFoodBtn.innerHTML = `
+        ${iconSvg(bestFood, 28)}
+        <span class="hb-badge">${foodCount}</span>
+        <span class="hb-sub">+${fd.healAmount} PV</span>
+      `;
+    } else {
+      this.hotbarFoodBtn.classList.add('empty');
+      this.hotbarFoodBtn.innerHTML = `${iconSvg('berry', 24)}<span class="hb-sub">Vide</span>`;
+    }
+  }
+
+  public setContextAction(
+    kind: ContextActionKind | null,
+    label: string | null,
+    colorHex = '#4cc29c',
+    iconId?: string
+  ): void {
+    const key = kind && label ? `${kind}:${label}:${colorHex}:${iconId}` : null;
     if (key === this.lastHarvestKey) return;
     this.lastHarvestKey = key;
-    if (!label) {
+    if (!kind || !label) {
       this.harvestBtn.style.display = 'none';
       return;
     }
     this.harvestBtn.style.display = 'flex';
-    this.harvestBtn.innerHTML = `<i class="h-dot" style="background:${colorHex}"></i><span>Récolter · ${label}</span>`;
+    this.harvestBtn.className = `pad-btn harvest kind-${kind}`;
+    this.harvestBtn.style.borderColor = colorHex;
+    const ico =
+      iconId ??
+      (kind === 'attack'
+        ? 'sword'
+        : kind === 'crate'
+          ? 'crate'
+          : kind === 'fish'
+            ? 'tool_rod'
+            : kind === 'bite'
+              ? 'fish'
+              : 'plant');
+    this.harvestBtn.innerHTML = `${iconSvg(ico, 22)}<span>${label}</span>`;
+  }
+
+  public showEndScreen(
+    mode: 'victory' | 'defeat',
+    stats: { level: number; villagers: number; buildings: number; enemyTotal: number }
+  ): void {
+    const isWin = mode === 'victory';
+    this.endOverlayEl.innerHTML = `
+      <div class="end-card ${mode}">
+        <div class="end-ico">${iconSvg(isWin ? 'trophy' : 'heart', 52)}</div>
+        <h2>${isWin ? 'Victoire de la tribu d’Outa !' : 'Outa est tombé au combat'}</h2>
+        <p>${
+          isWin
+            ? `Toutes les ${stats.enemyTotal} tribu(s) rivale(s) ont été éliminées.`
+            : 'Votre tribu peut repartir au combat ou recommencer une nouvelle partie.'
+        }</p>
+        <div class="end-stats">
+          <span>Niveau ${stats.level}</span>
+          <span>${stats.villagers} villageois</span>
+          <span>${stats.buildings} constructions</span>
+        </div>
+        <div class="ai-setup" style="margin:12px 0">
+          <div class="ai-setup-title">Nouvelle partie — Tribus IA</div>
+          <div class="ai-chips">
+            ${[0, 1, 2, 3]
+              .map(
+                (n) =>
+                  `<button type="button" class="ai-chip${n === this.selectedEnemyCount ? ' active' : ''}" data-end-ai="${n}">${n === 0 ? '0 · Libre' : `${n} ${n > 1 ? 'tribus' : 'tribu'}`}</button>`
+              )
+              .join('')}
+          </div>
+        </div>
+        <div class="end-btns">
+          <button class="enter-btn" id="btn-end-restart">Nouvelle partie</button>
+          <button class="chip" id="btn-end-continue" style="min-height:46px;padding:0 18px">Continuer</button>
+        </div>
+      </div>
+    `;
+    this.endOverlayEl.classList.add('open');
+    this.endOverlayEl.querySelectorAll('[data-end-ai]').forEach((b) => {
+      b.addEventListener('click', () => {
+        this.setSelectedEnemyCount(Number((b as HTMLElement).dataset.endAi));
+        this.endOverlayEl.querySelectorAll('[data-end-ai]').forEach((x) => {
+          x.classList.toggle('active', Number((x as HTMLElement).dataset.endAi) === this.selectedEnemyCount);
+        });
+      });
+    });
+    this.endOverlayEl.querySelector('#btn-end-restart')?.addEventListener('click', () => {
+      this.endOverlayEl.classList.remove('open');
+      this.cb.onRestartNewGame(this.selectedEnemyCount);
+    });
+    this.endOverlayEl.querySelector('#btn-end-continue')?.addEventListener('click', () => {
+      this.endOverlayEl.classList.remove('open');
+    });
   }
 
   public showDiscovery(poi: PointOfInterest): void {
@@ -877,13 +1099,12 @@ export class GameHUD {
       this.lastInteractPoiId = curPoiId;
       if (curPoi) {
         this.interactBtn.style.display = 'flex';
-        this.interactBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.1 6.4L20.5 10.5l-6.4 2.1L12 19l-2.1-6.4L3.5 10.5l6.4-2.1L12 2z"/></svg><span>${curPoi.name}</span>`;
+        this.interactBtn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.1 6.4L20.5 10.5l-6.4 2.1L12 19l-2.1-6.4L3.5 10.5l6.4-2.1L12 2z"/></svg><span>${curPoi.name}</span>`;
       } else {
         this.interactBtn.style.display = 'none';
       }
     }
 
-    // Compass bearings relative to player camera forward
     const camFwdAng = this.player.camYaw;
     for (const cm of this.compassMarks) {
       let targetAng = cm.yawOffset ?? 0;

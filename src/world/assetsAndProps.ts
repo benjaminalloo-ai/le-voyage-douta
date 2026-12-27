@@ -271,6 +271,8 @@ export class WorldAssets {
       'house_cabin',
       'house_stone',
       'house_villa',
+      // V5 Tribe HQ / Guard Post
+      'tribe_totem',
     ];
 
     const loaded = this.modelLibrary;
@@ -756,8 +758,18 @@ export class WorldAssets {
         if (big) boulder2Mats.push(dummy.matrix.clone());
         else boulder1Mats.push(dummy.matrix.clone());
         this.colliders.push({ x, z, r: (big ? 1.85 : 1.15) * s });
-        if ((boulder1Mats.length + boulder2Mats.length) % 2 === 0) {
-          this.harvestNodes.push({ id: `stone_${i}`, resource: 'stone', x, y, z, baseQty: big ? 3 : 2, cooldownUntil: 0 });
+        const rockIdx = boulder1Mats.length + boulder2Mats.length;
+        if (rockIdx % 2 === 0) {
+          const isFlint = rockIdx % 6 === 0;
+          this.harvestNodes.push({
+            id: `${isFlint ? 'flint' : 'stone'}_${i}`,
+            resource: isFlint ? 'flint' : 'stone',
+            x,
+            y,
+            z,
+            baseQty: big ? 3 : 2,
+            cooldownUntil: 0,
+          });
         }
       } else if (roll < 0.49 && biome === 'forest' && ny > 0.84 && stumpMats.length < 150) {
         dummy.scale.setScalar(0.75 + rng() * 0.55);
@@ -805,6 +817,7 @@ export class WorldAssets {
       ['stump', 'wood', -6.5, 27.5, 1.05, 2],
       ['fallen_log', 'wood', 9.5, 29.0, 0.95, 3],
       ['boulder_1', 'stone', 7.2, 22.8, 0.92, 2],
+      ['boulder_2', 'flint', 5.2, 28.5, 0.62, 2],
       ['berry_bush', 'berry', -5.8, 22.0, 1.05, 2],
       ['bush', 'plant', -10.5, 28.0, 0.95, 2],
       ['shelf_mushrooms', 'mushroom', -8.8, 24.5, 1.15, 2],

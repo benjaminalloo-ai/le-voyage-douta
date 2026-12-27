@@ -6,13 +6,25 @@ import { CAMERA_PRESETS, type CameraPresetId, type ColliderCircle } from '../cor
 const PRESET_ORDER: CameraPresetId[] = ['close', 'balanced', 'far', 'cinematic', 'first_person'];
 
 /**
- * Clean modular PlayerRig placeholder for Outa — easily swappable later with a final .glb character!
- * Stylized hooded cloak silhouette with tiny backpack and glowing night lantern.
+ * Articulated PlayerRig hosting the faithful Blender-modeled hero_outa.glb
+ * (layered shaggy chestnut fur, rosy nose, big eyes, joyful grin, leather sandals)
+ * plus a live right-hand socket swapping equipped 3D tools (spear, stick, axe, pickaxe, rod).
  */
 export class PlayerRig {
   public readonly root = new THREE.Group();
   private body = new THREE.Group();
-  private cloak!: THREE.Mesh;
+  private placeholder = new THREE.Group();
+  private heroModel: THREE.Object3D | null = null;
+  private armL: THREE.Object3D | null = null;
+  private armR: THREE.Object3D | null = null;
+  private legL: THREE.Object3D | null = null;
+  private legR: THREE.Object3D | null = null;
+  private torso: THREE.Object3D | null = null;
+  private toolSocket = new THREE.Group();
+  private toolProtos = new Map<string, THREE.Object3D>();
+  private currentToolKey: string | null = null;
+  private swingTimer = 0;
+
   private lanternLight: THREE.PointLight;
   private lanternBulb: THREE.Mesh;
 
@@ -20,64 +32,125 @@ export class PlayerRig {
     this.root.name = 'Outa_PlayerRig';
     this.root.add(this.body);
 
-    const cloakMat = new THREE.MeshStandardMaterial({ color: 0xd96643, roughness: 0.72 });
-    const tunicMat = new THREE.MeshStandardMaterial({ color: 0x2f5f58, roughness: 0.78 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf4cfb0, roughness: 0.65 });
-    const packMat = new THREE.MeshStandardMaterial({ color: 0x8c5a32, roughness: 0.85 });
-
-    const legs = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.55, 6, 12), tunicMat);
-    legs.position.y = 0.58;
-    legs.castShadow = true;
-    this.body.add(legs);
-
-    this.cloak = new THREE.Mesh(new THREE.ConeGeometry(0.46, 0.96, 12, 1, false), cloakMat);
-    this.cloak.position.y = 0.98;
-    this.cloak.castShadow = true;
-    this.body.add(this.cloak);
-
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 12), skinMat);
-    head.position.y = 1.62;
-    head.castShadow = true;
-    this.body.add(head);
-
-    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.31, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), cloakMat);
-    hood.position.set(0, 1.66, -0.05);
-    hood.rotation.x = -0.35;
-    hood.castShadow = true;
-    this.body.add(hood);
-
-    const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.075, 8, 14), new THREE.MeshStandardMaterial({ color: 0xf5c451, roughness: 0.7 }));
-    scarf.position.y = 1.38;
-    scarf.rotation.x = Math.PI / 2;
-    this.body.add(scarf);
-
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.44, 0.22), packMat);
-    pack.position.set(0, 1.06, -0.28);
-    pack.castShadow = true;
-    this.body.add(pack);
+    // Minimal temporary placeholder hidden immediately once hero_outa.glb attaches
+    const fallback = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.32, 0.72, 6, 10),
+      new THREE.MeshStandardMaterial({ color: 0x6b3e24, roughness: 0.85 })
+    );
+    fallback.position.y = 0.78;
+    fallback.castShadow = true;
+    this.placeholder.add(fallback);
+    this.body.add(this.placeholder);
 
     this.lanternBulb = new THREE.Mesh(
       new THREE.SphereGeometry(0.11, 10, 8),
       new THREE.MeshBasicMaterial({ color: 0xffd578 })
     );
-    this.lanternBulb.position.set(0.28, 0.96, -0.32);
+    this.lanternBulb.position.set(-0.42, 0.96, 0.25);
     this.body.add(this.lanternBulb);
 
     this.lanternLight = new THREE.PointLight(0xffbe61, 0, 14, 1.8);
-    this.lanternLight.position.set(0.28, 1.12, -0.32);
+    this.lanternLight.position.set(-0.42, 1.12, 0.25);
     this.body.add(this.lanternLight);
   }
 
+  public attachHeroModel(scene: THREE.Object3D): void {
+    this.heroModel = scene;
+    this.heroModel.traverse((c) => {
+      if ((c as THREE.Mesh).isMesh) {
+        c.castShadow = true;
+        c.receiveShadow = true;
+      }
+      if (c.name === 'Outa_Arm_L') this.armL = c;
+      if (c.name === 'Outa_Arm_R') this.armR = c;
+      if (c.name === 'Outa_Leg_L') this.legL = c;
+      if (c.name === 'Outa_Leg_R') this.legR = c;
+      if (c.name === 'Outa_Torso') this.torso = c;
+    });
+    // Seat Outa's sandals cleanly on ground y = 0
+    this.heroModel.scale.setScalar(1.06);
+    this.heroModel.position.y = 0.02;
+    this.placeholder.visible = false;
+    this.body.add(this.heroModel);
+
+    // Mount right-hand tool socket right at Outa's right palm!
+    if (this.armR) {
+      this.toolSocket.position.set(0.20, -0.50, 0.12);
+      this.toolSocket.rotation.set(0.08, 0, 0);
+      this.armR.add(this.toolSocket);
+    } else {
+      this.toolSocket.position.set(0.55, 0.72, 0.22);
+      this.body.add(this.toolSocket);
+    }
+    if (this.currentToolKey) {
+      const k = this.currentToolKey;
+      this.currentToolKey = null;
+      this.setHeldTool(k);
+    }
+  }
+
+  public registerToolModel(key: string, proto: THREE.Object3D): void {
+    this.toolProtos.set(key, proto);
+    if (this.currentToolKey === key && this.toolSocket.children.length === 0) {
+      this.setHeldTool(key);
+    }
+  }
+
+  public setHeldTool(key: string | null): void {
+    if (key === this.currentToolKey && (key === null || this.toolSocket.children.length > 0)) return;
+    this.currentToolKey = key;
+    while (this.toolSocket.children.length > 0) this.toolSocket.remove(this.toolSocket.children[0]);
+    if (!key) return;
+    const proto = this.toolProtos.get(key);
+    if (!proto) return;
+    const clone = proto.clone(true);
+    clone.traverse((c) => {
+      if ((c as THREE.Mesh).isMesh) c.castShadow = true;
+    });
+    clone.scale.setScalar(key === 'tool_rod' ? 1.05 : 1.0);
+    // Align Blender tool (+Z upward in Blender -> +Y upward in glTF) upright in hand!
+    clone.rotation.set(0.16, 0, -0.06);
+    this.toolSocket.add(clone);
+  }
+
+  public triggerSwing(): void {
+    this.swingTimer = 0.34;
+  }
+
   public animate(elapsed: number, speedNorm: number, onGround: boolean, swimming: boolean, dayFactor: number): void {
+    const cycle = elapsed * (3.2 + speedNorm * 8.2);
     const bob = swimming
-      ? Math.sin(elapsed * 3.8) * 0.10
+      ? Math.sin(elapsed * 3.8) * 0.12 - 0.16
       : onGround
-        ? Math.abs(Math.sin(elapsed * (3.2 + speedNorm * 8.5))) * (0.025 + speedNorm * 0.13)
+        ? Math.abs(Math.sin(cycle)) * (0.015 + speedNorm * 0.09)
         : 0.08;
     this.body.position.y = bob;
-    this.body.rotation.x = swimming ? 0.32 : speedNorm * 0.14;
-    this.body.rotation.z = onGround && speedNorm > 0.1 ? Math.sin(elapsed * 8.5) * 0.06 * speedNorm : 0;
-    this.cloak.rotation.x = -0.05 - speedNorm * 0.28;
+    this.body.rotation.x = swimming ? 0.34 : speedNorm * 0.12;
+    this.body.rotation.z = onGround && speedNorm > 0.1 ? Math.sin(cycle * 0.5) * 0.04 * speedNorm : 0;
+
+    // Articulated limb swing on faithful hero_outa.glb!
+    const swing = onGround && speedNorm > 0.08 ? Math.sin(cycle) * 0.65 * speedNorm : 0;
+    if (this.legL) this.legL.rotation.x = swing;
+    if (this.legR) this.legR.rotation.x = -swing;
+    if (this.armL) this.armL.rotation.x = -swing * 0.72;
+    if (this.torso) {
+      this.torso.rotation.y = Math.sin(cycle * 0.5) * 0.045 * speedNorm;
+      this.torso.scale.y = 1.0 + Math.sin(elapsed * 2.4) * 0.012;
+    }
+
+    if (this.swingTimer > 0) {
+      this.swingTimer = Math.max(0, this.swingTimer - 0.016);
+      const t = 1.0 - this.swingTimer / 0.34;
+      const strike = Math.sin(t * Math.PI);
+      if (this.armR) {
+        this.armR.rotation.x = -1.65 * strike;
+        this.armR.rotation.z = 0.28 * strike;
+      }
+    } else if (this.armR) {
+      // Friendly raised right hand carrying spear/tool slightly forward like the reference sheet!
+      this.armR.rotation.x = this.currentToolKey ? -0.45 + swing * 0.25 : swing * 0.65;
+      this.armR.rotation.z = 0;
+    }
 
     const night = clamp(1.0 - dayFactor * 1.4, 0, 1);
     this.lanternLight.intensity = night * (3.8 + Math.sin(elapsed * 5.0) * 0.35);

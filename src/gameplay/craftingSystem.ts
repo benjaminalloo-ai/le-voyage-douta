@@ -1,19 +1,29 @@
 import {
   RECIPE_MAP,
   RESOURCES,
+  TOOL_MAP,
   TRADES,
   TRADE_MAP,
   xpForNextLevel,
   type CraftRecipe,
   type ResourceId,
+  type ToolDef,
+  type ToolId,
   type TradeId,
 } from '../core/craftingData';
 
-const SAVE_KEY = 'le-voyage-douta-craft-v1';
+const SAVE_KEY = 'le-voyage-douta-craft-v2';
 
 export interface TradeProgress {
   level: number;
   xp: number;
+}
+
+export interface ToolInstance {
+  uid: string;
+  toolId: ToolId;
+  durability: number;
+  maxDurability: number;
 }
 
 export interface PlacedBuildingRecord {
@@ -30,6 +40,8 @@ export interface HarvestEventResult {
   trade: TradeId;
   leveledUp: boolean;
   newLevel: number;
+  playerLeveledUp: boolean;
+  toolBroke?: string;
 }
 
 interface SavedCraftState {
@@ -37,19 +49,29 @@ interface SavedCraftState {
   trades: Record<TradeId, TradeProgress>;
   activeSpecialty: TradeId;
   buildings: PlacedBuildingRecord[];
+  tools: ToolInstance[];
+  equippedToolUid: string | null;
+  crates: Record<string, Partial<Record<ResourceId, number>>>;
+  playerLevel: number;
+  playerXp: number;
+  hp: number;
 }
 
 export class CraftingSystem {
   public inventory: Record<ResourceId, number> = {
-    wood: 6,
-    stone: 4,
-    plant: 4,
-    berry: 2,
-    mushroom: 1,
+    wood: 8,
+    stone: 6,
+    flint: 4,
+    plant: 6,
+    berry: 4,
+    mushroom: 2,
     crystal: 1,
-    plank: 2,
+    meat: 1,
+    fish: 0,
+    leather: 1,
+    plank: 3,
     cut_stone: 0,
-    rope: 0,
+    rope: 2,
   };
 
   public trades: Record<TradeId, TradeProgress> = {
@@ -60,12 +82,201 @@ export class CraftingSystem {
     architect: { level: 1, xp: 0 },
   };
 
+  public tools: ToolInstance[] = [];
+  public equippedToolUid: string | null = null;
+  public crates: Record<string, Partial<Record<ResourceId, number>>> = {};
+
+  public playerLevel = 1;
+  public playerXp = 0;
+  public hp = 100;
+
   public activeSpecialty: TradeId = 'lumberjack';
   public buildings: PlacedBuildingRecord[] = [];
-  public speedBoostTimer = 0; // seconds remaining from Elixir du Voyageur
+  public speedBoostTimer = 0;
 
   constructor() {
     this.load();
+    // Ensure Outa always starts with his signature Flint Spear & a Wooden Stick if brand new save!
+    if (this.tools.length === 0) {
+      const spear = this.createToolInstance('tool_spear');
+      this.tools.push(spear);
+      this.tools.push(this.createToolInstance('tool_stick'));
+      this.equippedToolUid = spear.uid;
+      this.save();
+    }
+  }
+
+  public get maxHp(): number {
+    return 100 + (this.playerLevel - 1) * 20;
+  }
+
+  public playerXpNeeded(): number {
+    return 80 + (this.playerLevel - 1) * 45;
+  }
+
+  private createToolInstance(toolId: ToolId): ToolInstance {
+    const def = TOOL_MAP[toolId];
+    return {
+      uid: `t_${Date.now()}_${Math.floor(Math.random() * 99999)}`,
+      toolId,
+      durability: def.maxDurability,
+      maxDurability: def.maxDurability,
+    };
+  }
+
+  public getEquippedTool(): { inst: ToolInstance; def: ToolDef } | null {
+    if (!this.equippedToolUid) return null;
+    const inst = this.tools.find((t) => t.uid === this.equippedToolUid);
+    if (!inst) return null;
+    return { inst, def: TOOL_MAP[inst.toolId] };
+  }
+
+  public equipTool(uid: string | null): void {
+    this.equippedToolUid = uid;
+    this.save();
+  }
+
+  public cycleTool(): ToolInstance | null {
+    if (this.tools.length === 0) {
+      this.equippedToolUid = null;
+      return null;
+    }
+    const idx = this.tools.findIndex((t) => t.uid === this.equippedToolUid);
+    const next = this.tools[(idx + 1) % this.tools.length];
+    this.equippedToolUid = next.uid;
+    this.save();
+    return next;
+  }
+
+  public useEquippedTool(wear = 1): { brokeName?: string } {
+    const eq = this.getEquippedTool();
+    if (!eq) return {};
+    eq.inst.durability = Math.max(0, eq.inst.durability - wear);
+    if (eq.inst.durability <= 0) {
+      const name = eq.def.name;
+      this.tools = this.tools.filter((t) => t.uid !== eq.inst.uid);
+      this.equippedToolUid = this.tools[0]?.uid ?? null;
+      this.save();
+      return { brokeName: name };
+    }
+    this.save();
+    return {};
+  }
+
+  public getDamageReduction(): number {
+    const shield = this.tools.find((t) => t.toolId === 'tool_shield');
+    if (!shield) return 0;
+    return TOOL_MAP.tool_shield.damageReduction ?? 0.45;
+  }
+
+  public wearShield(): void {
+    const idx = this.tools.findIndex((t) => t.toolId === 'tool_shield');
+    if (idx < 0) return;
+    this.tools[idx].durability = Math.max(0, this.tools[idx].durability - 1);
+    if (this.tools[idx].durability <= 0) {
+      this.tools.splice(idx, 1);
+    }
+    this.save();
+  }
+
+  public getMeleeDamage(): number {
+    const eq = this.getEquippedTool();
+    return eq ? eq.def.damage : 8;
+  }
+
+  public canCraftTool(tool: ToolDef): boolean {
+    if (this.trades[tool.trade].level < tool.minLevel) return false;
+    for (const [k, amt] of Object.entries(tool.cost)) {
+      if ((this.inventory[k as ResourceId] || 0) < (amt || 0)) return false;
+    }
+    return true;
+  }
+
+  public craftTool(tool: ToolDef): { inst: ToolInstance; leveledUp: boolean; newLevel: number; playerLeveledUp: boolean } | null {
+    if (!this.canCraftTool(tool)) return null;
+    for (const [k, amt] of Object.entries(tool.cost)) {
+      const id = k as ResourceId;
+      this.inventory[id] = Math.max(0, (this.inventory[id] || 0) - (amt || 0));
+    }
+    const inst = this.createToolInstance(tool.id);
+    this.tools.push(inst);
+    this.equippedToolUid = inst.uid;
+    const tLvl = this.gainXp(tool.trade, 24);
+    const pLvl = this.gainPlayerXp(26);
+    this.save();
+    return { inst, leveledUp: tLvl.leveledUp, newLevel: tLvl.newLevel, playerLeveledUp: pLvl };
+  }
+
+  public gainPlayerXp(amount: number): boolean {
+    this.playerXp += Math.round(amount);
+    let leveled = false;
+    while (this.playerXp >= this.playerXpNeeded()) {
+      this.playerXp -= this.playerXpNeeded();
+      this.playerLevel += 1;
+      this.hp = this.maxHp; // Full heal on level up!
+      leveled = true;
+    }
+    this.save();
+    return leveled;
+  }
+
+  public heal(amount: number): number {
+    const before = this.hp;
+    this.hp = Math.min(this.maxHp, this.hp + amount);
+    this.save();
+    return this.hp - before;
+  }
+
+  public damage(rawAmount: number): { actual: number; dead: boolean } {
+    const red = this.getDamageReduction();
+    if (red > 0) this.wearShield();
+    const actual = Math.max(1, Math.round(rawAmount * (1 - red)));
+    this.hp = Math.max(0, this.hp - actual);
+    this.save();
+    return { actual, dead: this.hp <= 0 };
+  }
+
+  public eatFood(id: ResourceId): number {
+    const def = RESOURCES[id];
+    if (!def?.healAmount || (this.inventory[id] || 0) <= 0 || this.hp >= this.maxHp) return 0;
+    this.inventory[id] -= 1;
+    return this.heal(def.healAmount);
+  }
+
+  public getBestFood(): ResourceId | null {
+    const order: ResourceId[] = ['meat', 'fish', 'mushroom', 'berry'];
+    for (const f of order) {
+      if ((this.inventory[f] || 0) > 0) return f;
+    }
+    return null;
+  }
+
+  // Storage Crate deposit / withdraw
+  public getCrateStock(uid: string): Partial<Record<ResourceId, number>> {
+    if (!this.crates[uid]) this.crates[uid] = {};
+    return this.crates[uid];
+  }
+
+  public depositToCrate(uid: string, id: ResourceId, qty = 1): boolean {
+    const have = this.inventory[id] || 0;
+    const take = Math.min(have, qty);
+    if (take <= 0) return false;
+    this.inventory[id] -= take;
+    const st = this.getCrateStock(uid);
+    st[id] = (st[id] || 0) + take;
+    this.save();
+    return true;
+  }
+
+  public withdrawFromCrate(uid: string, id: ResourceId, qty = 1): boolean {
+    const st = this.getCrateStock(uid);
+    const have = st[id] || 0;
+    const take = Math.min(have, qty);
+    if (take <= 0) return false;
+    st[id] = have - take;
+    this.inventory[id] = (this.inventory[id] || 0) + take;
+    this.save();
+    return true;
   }
 
   public addResource(id: ResourceId, qty: number): void {
@@ -87,7 +298,9 @@ export class CraftingSystem {
   }
 
   public gainXp(trade: TradeId, baseXp: number): { leveledUp: boolean; newLevel: number } {
-    const mult = (trade === this.activeSpecialty ? 2.0 : 1.0) * (this.hasWorkbench() && (trade === 'carpenter' || trade === 'architect') ? 1.25 : 1.0);
+    const mult =
+      (trade === this.activeSpecialty ? 2.0 : 1.0) *
+      (this.hasWorkbench() && (trade === 'carpenter' || trade === 'architect') ? 1.25 : 1.0);
     const prog = this.trades[trade];
     prog.xp += Math.round(baseXp * mult);
     let leveledUp = false;
@@ -104,17 +317,30 @@ export class CraftingSystem {
     const trade: TradeId =
       resource === 'wood'
         ? 'lumberjack'
-        : resource === 'stone' || resource === 'crystal'
+        : resource === 'stone' || resource === 'flint' || resource === 'crystal'
           ? 'stonemason'
           : 'herbalist';
     const isSpec = this.activeSpecialty === trade;
-    const bonus = isSpec && TRADE_MAP[trade].primaryResources.includes(resource) ? 1 : 0;
-    const levelBonus = this.trades[trade].level >= 3 ? 1 : 0;
-    const qty = baseQty + bonus + levelBonus;
+    const specBonus = isSpec && TRADE_MAP[trade].primaryResources.includes(resource) ? 1 : 0;
+    const lvlBonus = this.trades[trade].level >= 3 ? 1 : 0;
+    const eq = this.getEquippedTool();
+    let toolBonus = 0;
+    let toolBroke: string | undefined;
+    if (eq) {
+      if (resource === 'wood' && eq.def.gatherBonusWood) {
+        toolBonus = eq.def.gatherBonusWood;
+        toolBroke = this.useEquippedTool(1).brokeName;
+      } else if ((resource === 'stone' || resource === 'flint' || resource === 'crystal') && eq.def.gatherBonusStone) {
+        toolBonus = eq.def.gatherBonusStone;
+        toolBroke = this.useEquippedTool(1).brokeName;
+      }
+    }
+    const qty = baseQty + specBonus + lvlBonus + toolBonus;
     this.inventory[resource] = (this.inventory[resource] || 0) + qty;
     const baseXp = resource === 'crystal' ? 32 : 16;
     const { leveledUp, newLevel } = this.gainXp(trade, baseXp);
-    return { resource, qty, trade, leveledUp, newLevel };
+    const playerLeveledUp = this.gainPlayerXp(resource === 'crystal' ? 28 : 12);
+    return { resource, qty, trade, leveledUp, newLevel, playerLeveledUp, toolBroke };
   }
 
   public canCraft(recipe: CraftRecipe): { ok: boolean; reason?: string } {
@@ -131,7 +357,7 @@ export class CraftingSystem {
     return { ok: true };
   }
 
-  public spendAndAward(recipe: CraftRecipe): { leveledUp: boolean; newLevel: number } {
+  public spendAndAward(recipe: CraftRecipe): { leveledUp: boolean; newLevel: number; playerLeveledUp: boolean } {
     for (const [k, need] of Object.entries(recipe.cost)) {
       const id = k as ResourceId;
       this.inventory[id] = Math.max(0, (this.inventory[id] || 0) - (need || 0));
@@ -141,8 +367,11 @@ export class CraftingSystem {
       this.inventory[recipe.outputItem] = (this.inventory[recipe.outputItem] || 0) + recipe.outputQty + extra;
     } else if (recipe.kind === 'elixir') {
       this.speedBoostTimer = Math.max(this.speedBoostTimer, 60);
+      this.heal(25);
     }
-    return this.gainXp(recipe.trade, recipe.xpGain);
+    const tLvl = this.gainXp(recipe.trade, recipe.xpGain);
+    const pLvl = this.gainPlayerXp(recipe.kind === 'placeable' ? 36 : 14);
+    return { leveledUp: tLvl.leveledUp, newLevel: tLvl.newLevel, playerLeveledUp: pLvl };
   }
 
   public addPlacedBuilding(recipeId: string, x: number, z: number, rotY: number): PlacedBuildingRecord {
@@ -164,11 +393,18 @@ export class CraftingSystem {
     const [removed] = this.buildings.splice(idx, 1);
     const recipe = RECIPE_MAP[removed.recipeId];
     if (recipe) {
-      // 100% friendly material refund when redesigning your village!
       for (const [k, amt] of Object.entries(recipe.cost)) {
         const id = k as ResourceId;
         this.inventory[id] = (this.inventory[id] || 0) + (amt || 0);
       }
+    }
+    // Dump crate contents back into pouch if demolishing a storage crate
+    const crate = this.crates[uid];
+    if (crate) {
+      for (const [k, amt] of Object.entries(crate)) {
+        this.inventory[k as ResourceId] = (this.inventory[k as ResourceId] || 0) + (amt || 0);
+      }
+      delete this.crates[uid];
     }
     this.save();
     return removed;
@@ -180,6 +416,27 @@ export class CraftingSystem {
     }
   }
 
+  public resetForNewGame(): void {
+    this.inventory = {
+      wood: 8, stone: 6, flint: 4, plant: 6, berry: 4, mushroom: 2,
+      crystal: 1, meat: 1, fish: 0, leather: 1, plank: 3, cut_stone: 0, rope: 2,
+    };
+    this.trades = {
+      lumberjack: { level: 1, xp: 0 }, stonemason: { level: 1, xp: 0 },
+      herbalist: { level: 1, xp: 0 }, carpenter: { level: 1, xp: 0 }, architect: { level: 1, xp: 0 },
+    };
+    this.buildings = [];
+    this.crates = {};
+    this.playerLevel = 1;
+    this.playerXp = 0;
+    this.hp = 100;
+    const spear = this.createToolInstance('tool_spear');
+    this.tools = [spear, this.createToolInstance('tool_stick')];
+    this.equippedToolUid = spear.uid;
+    this.speedBoostTimer = 0;
+    this.save();
+  }
+
   private save(): void {
     try {
       const data: SavedCraftState = {
@@ -187,10 +444,16 @@ export class CraftingSystem {
         trades: this.trades,
         activeSpecialty: this.activeSpecialty,
         buildings: this.buildings,
+        tools: this.tools,
+        equippedToolUid: this.equippedToolUid,
+        crates: this.crates,
+        playerLevel: this.playerLevel,
+        playerXp: this.playerXp,
+        hp: this.hp,
       };
       localStorage.setItem(SAVE_KEY, JSON.stringify(data));
     } catch {
-      // Ignore storage errors
+      // Ignore
     }
   }
 
@@ -212,14 +475,16 @@ export class CraftingSystem {
           }
         }
       }
-      if (parsed.activeSpecialty && TRADE_MAP[parsed.activeSpecialty]) {
-        this.activeSpecialty = parsed.activeSpecialty;
-      }
-      if (Array.isArray(parsed.buildings)) {
-        this.buildings = parsed.buildings.filter((b) => RECIPE_MAP[b.recipeId]);
-      }
+      if (parsed.activeSpecialty && TRADE_MAP[parsed.activeSpecialty]) this.activeSpecialty = parsed.activeSpecialty;
+      if (Array.isArray(parsed.buildings)) this.buildings = parsed.buildings.filter((b) => RECIPE_MAP[b.recipeId]);
+      if (Array.isArray(parsed.tools)) this.tools = parsed.tools.filter((t) => TOOL_MAP[t.toolId]);
+      if (typeof parsed.equippedToolUid === 'string') this.equippedToolUid = parsed.equippedToolUid;
+      if (parsed.crates && typeof parsed.crates === 'object') this.crates = parsed.crates;
+      if (typeof parsed.playerLevel === 'number') this.playerLevel = Math.max(1, parsed.playerLevel);
+      if (typeof parsed.playerXp === 'number') this.playerXp = Math.max(0, parsed.playerXp);
+      if (typeof parsed.hp === 'number') this.hp = Math.max(10, Math.min(this.maxHp, parsed.hp));
     } catch {
-      // Ignore corrupt save
+      // Ignore
     }
   }
 }
