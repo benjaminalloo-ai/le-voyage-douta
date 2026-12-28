@@ -331,6 +331,21 @@ export class WorldAssets {
       'desert_rock',
       'snow_pine',
       'seashell_cluster',
+      // V13 CC0 Poly Haven Photogrammetry Pack (12) & Bespoke Blender Trees (2)
+      'ph_quiver_tree',
+      'ph_desert_boulder',
+      'ph_desert_succulent',
+      'ph_desert_bush',
+      'ph_lambis_shell',
+      'ph_beach_stones',
+      'ph_coast_rocks',
+      'ph_beach_grass',
+      'ph_root_cluster',
+      'ph_periwinkle',
+      'ph_flowering_shrub',
+      'ph_stump_alt',
+      'jacaranda_tree',
+      'alpine_pine_sapling',
     ];
 
     const loaded = this.modelLibrary;
@@ -350,13 +365,22 @@ export class WorldAssets {
           const mat = rawMat.clone();
           const mName = (m.name + ' ' + (mat.name || '')).toLowerCase();
 
-          const isGrass = name.startsWith('grass_clump') || mName.includes('grass_clump');
+          const isGrass = name.startsWith('grass_clump') || name === 'ph_beach_grass' || mName.includes('grass_clump');
           const isPhFlower =
-            name === 'ph_flower_yellow' || name === 'ph_flower_orange' || name === 'ph_dandelion';
+            name === 'ph_flower_yellow' ||
+            name === 'ph_flower_orange' ||
+            name === 'ph_dandelion' ||
+            name === 'ph_periwinkle' ||
+            name === 'ph_flowering_shrub';
           const isFlower = name.startsWith('flower_patch') || isPhFlower;
           const isSakuraBlossom = name === 'sakura_tree' && mName.includes('blossom');
+          const isJacarandaBlossom = name === 'jacaranda_tree' && mName.includes('blossom');
           const isBambooLeaf = name === 'bamboo_grove' && mName.includes('leaf');
           const isCedarNeedle = name === 'mountain_cedar' && mName.includes('needle');
+          const isSaplingNeedle = name === 'alpine_pine_sapling' && mName.includes('needle');
+          const isQuiverLeaf =
+            name === 'ph_quiver_tree' &&
+            (mName.includes('leaf') || mName.includes('foliage') || mName.includes('crown') || mName.includes('branch'));
           const isPhPlant =
             name === 'ph_anthurium' ||
             name === 'ph_calathea' ||
@@ -364,13 +388,17 @@ export class WorldAssets {
             name === 'ph_sorrel_shrub' ||
             name === 'ph_wild_shrub' ||
             name === 'ph_ground_weed' ||
-            name === 'ph_moss_patch';
+            name === 'ph_moss_patch' ||
+            name === 'ph_desert_succulent' ||
+            name === 'ph_desert_bush' ||
+            isQuiverLeaf;
           const isMaple = name === 'autumn_maple' && (mName.includes('maple_canopy') || mName.includes('maple_foliage'));
           const isReeds = name === 'reeds';
           const isPine =
             (mName.includes('pine') && mName.includes('needle')) ||
             mName.includes('cypress_needle') ||
-            isCedarNeedle;
+            isCedarNeedle ||
+            isSaplingNeedle;
           const isWillowCurtain = mName.includes('willow_curtain') || mName.includes('canopy_willow');
           const isFoliage =
             !isPine &&
@@ -378,6 +406,7 @@ export class WorldAssets {
             !isMaple &&
             !isFlower &&
             !isSakuraBlossom &&
+            !isJacarandaBlossom &&
             (isBambooLeaf ||
               isPhPlant ||
               mName.includes('canopy') ||
@@ -392,6 +421,9 @@ export class WorldAssets {
             name === 'ph_boulder_mossy' ||
             name === 'ph_rock_layered' ||
             name === 'ph_cliff_face' ||
+            name === 'ph_desert_boulder' ||
+            name === 'ph_beach_stones' ||
+            name === 'ph_coast_rocks' ||
             mName.includes('rock') ||
             mName.includes('boulder') ||
             mName.includes('cairn_rock') ||
@@ -408,8 +440,10 @@ export class WorldAssets {
             mName.includes('hanging_vines') ||
             mName.includes('palm_frond') ||
             isSakuraBlossom ||
+            isJacarandaBlossom ||
             isBambooLeaf ||
-            isCedarNeedle;
+            isCedarNeedle ||
+            isSaplingNeedle;
 
           // Replace legacy foreground fern texture with crisp high-res vector Bezier frond
           if (name === 'fern') {
@@ -483,8 +517,8 @@ export class WorldAssets {
             mat.roughness = 0.72;
             mat.emissive.setHex(0x20380b);
             mat.emissiveIntensity = 0.10;
-            this.injectWindAndSeasonShader(mat, true, false, true, false, true, false);
-            this.foliageMats.push(mat);
+            this.injectWindAndSeasonShader(mat, name !== 'ph_beach_grass', false, true, false, true, false);
+            if (name !== 'ph_beach_grass') this.foliageMats.push(mat);
           } else if (isSakuraBlossom) {
             // Vivid Pixar cherry-blossom pink (prevents blown-out white canopy!)
             mat.color.setHex(0xf490b4);
@@ -492,11 +526,18 @@ export class WorldAssets {
             mat.emissive.setHex(0x5c1c34);
             mat.emissiveIntensity = 0.14;
             this.injectWindAndSeasonShader(mat, false, false, false, false, true, true);
+          } else if (isJacarandaBlossom) {
+            // Luminous Pixar lavender-violet Jacaranda blossom canopy with warm lilac SSS!
+            mat.color.setHex(0xc89eff);
+            mat.roughness = 0.64;
+            mat.emissive.setHex(0x3c1e66);
+            mat.emissiveIntensity = 0.15;
+            this.injectWindAndSeasonShader(mat, false, false, false, false, true, true);
           } else if (isFlower) {
             mat.roughness = 0.65;
-            mat.emissive.setHex(0x2c2a12);
+            mat.emissive.setHex(name === 'ph_periwinkle' ? 0x241d3c : 0x2c2a12);
             mat.emissiveIntensity = 0.10;
-            this.injectWindAndSeasonShader(mat, false, false, true, false, isPhFlower, false);
+            this.injectWindAndSeasonShader(mat, false, false, true, false, isPhFlower, name === 'ph_periwinkle');
           } else if (isMaple) {
             mat.roughness = 0.68;
             mat.emissive.setHex(0x3b1a06);
@@ -505,23 +546,35 @@ export class WorldAssets {
             this.foliageMats.push(mat);
           } else if (isPhPlant) {
             // Lift dark olive photogrammetry ferns/broadleaves so foreground foliage sings like Kena/BotW!
-            mat.color.multiplyScalar(name === 'ph_fern' ? 1.24 : 1.18);
+            const lift = name === 'ph_fern' ? 1.24 : name === 'ph_desert_succulent' || name === 'ph_desert_bush' ? 1.12 : 1.18;
+            mat.color.multiplyScalar(lift);
             mat.roughness = 0.66;
-            mat.emissive.setHex(0x223b0d);
-            mat.emissiveIntensity = 0.11;
+            mat.emissive.setHex(name === 'ph_desert_bush' ? 0x2a2614 : 0x223b0d);
+            mat.emissiveIntensity = name === 'ph_desert_bush' ? 0.06 : 0.11;
             mat.envMapIntensity = 0.88;
-            this.injectWindAndSeasonShader(mat, false, false, true, false, true, false);
+            this.injectWindAndSeasonShader(mat, false, false, name !== 'ph_quiver_tree', false, true, false);
           } else if (isFoliage || isPine) {
             mat.roughness = isPine ? 0.72 : 0.66;
             mat.emissive.setHex(isPine ? 0x13260f : 0x1d350a);
             mat.emissiveIntensity = isPine ? 0.05 : 0.07;
-            this.injectWindAndSeasonShader(mat, isFoliage && !isReeds && !isBambooLeaf, isPine, isReeds || isFern, false, isWillowCurtain || isFern || isBambooLeaf || isCedarNeedle, false);
+            this.injectWindAndSeasonShader(
+              mat,
+              isFoliage && !isReeds && !isBambooLeaf,
+              isPine,
+              isReeds || isFern,
+              false,
+              isWillowCurtain || isFern || isBambooLeaf || isCedarNeedle || isSaplingNeedle,
+              false
+            );
             if (isFoliage && !isBambooLeaf) this.foliageMats.push(mat);
           } else if (
             isRock ||
             name === 'ph_moss_stump' ||
+            name === 'ph_stump_alt' ||
+            name === 'ph_root_cluster' ||
             name === 'ph_dry_branches' ||
             name === 'ph_dead_trunk' ||
+            name === 'ph_quiver_tree' ||
             mName.includes('bark') ||
             mName.includes('stump') ||
             mName.includes('log') ||
@@ -537,6 +590,9 @@ export class WorldAssets {
             mat.roughness = THREE.MathUtils.clamp(mat.roughness || 0.74, 0.62, 0.84);
             mat.envMapIntensity = isRock ? 0.98 : 0.88;
             this.injectSnowShader(mat);
+          } else if (name === 'ph_lambis_shell') {
+            mat.roughness = 0.42;
+            mat.envMapIntensity = 1.15;
           } else {
             mat.roughness = THREE.MathUtils.clamp(mat.roughness || 0.72, 0.60, 0.85);
           }
@@ -1268,8 +1324,12 @@ export class WorldAssets {
     this.populateV7Nature(loaded, rng);
 
     // 9. V11 Multi-Biome Ecosystems: Desert & Oasis, Beaches & 3 Tropical Islands, Snow Mountains!
-    onProgress(96, 'Écosystèmes du désert, plages, îles et cimes enneigées…');
+    onProgress(94, 'Écosystèmes du désert, plages, îles et cimes enneigées…');
     this.populateV11Biomes(loaded, rng);
+
+    // 9b. V13 Poly Haven CC0 Deluxe & Bespoke Trees (Jacarandas, Quiver trees, coastal rocks, shells, alpine saplings)
+    onProgress(97, 'Détails naturels V13 (jacarandas, pervenches, coquillages, roches)…');
+    this.populateV13Nature(loaded, rng);
 
     // 10. V12 Soft rounded stylized mossy stones (high-segment SphereGeometry + organic sculpting + painted moss texture)
     const smoothStoneGeo = new THREE.SphereGeometry(0.48, 18, 14);
@@ -1761,6 +1821,248 @@ export class WorldAssets {
         for (let i = 0; i < mats.length; i++) im.setMatrixAt(i, mats[i]);
         im.instanceMatrix.needsUpdate = true;
         im.castShadow = !microKeys.has(key) && !p.isFoliage;
+        im.receiveShadow = true;
+        im.computeBoundingSphere();
+        this.group.add(im);
+        this.scaledScatterMeshes.push({ mesh: im, maxCount: mats.length, tier });
+      }
+    }
+  }
+
+  private populateV13Nature(loaded: Map<string, MeshPart[]>, rng: () => number): void {
+    const dummy = new THREE.Object3D();
+    const buckets = new Map<string, THREE.Matrix4[]>();
+    const addM = (
+      key: string,
+      x: number,
+      z: number,
+      sc: number,
+      ry: number,
+      yOff = -0.06,
+      tilt = 0.05,
+      colR = 0,
+      harvestRes?: ResourceId,
+      harvestQty = 2
+    ) => {
+      const y = getTerrainHeight(x, z);
+      dummy.position.set(x, y + yOff, z);
+      dummy.rotation.set((rng() - 0.5) * tilt, ry, (rng() - 0.5) * tilt);
+      dummy.scale.setScalar(sc);
+      dummy.updateMatrix();
+      let list = buckets.get(key);
+      if (!list) {
+        list = [];
+        buckets.set(key, list);
+      }
+      list.push(dummy.matrix.clone());
+      if (colR > 0) this.colliders.push({ x, z, r: colR * sc });
+      if (harvestRes) {
+        this.harvestNodes.push({
+          id: `v13_${key}_${list.length}`,
+          resource: harvestRes,
+          x,
+          y,
+          z,
+          baseQty: harvestQty,
+          cooldownUntil: 0,
+        });
+      }
+    };
+
+    const isDryAndOffPath = (x: number, z: number, minWaterClear = 0.45, maxPath = 0.36, minNy = 0.72): boolean => {
+      const y = getTerrainHeight(x, z);
+      const wY = getWaterSurfaceHeight(x, z);
+      if (wY !== null && y < wY + minWaterClear) return false;
+      if (getPathFactor(x, z) > maxPath) return false;
+      const [, ny] = getTerrainNormal(x, z);
+      return ny >= minNy;
+    };
+
+    // --- A. Hero framing near Spawn Clearing (0, 32) so Start Menu & Clearing shine with V13 color & detail ---
+    const fgV13: [string, number, number, number, number, number, number][] = [
+      ['jacaranda_tree', -14.8, 19.2, 1.05, 0.7, -0.18, 0.65],
+      ['jacaranda_tree', 14.4, 18.6, 0.98, 2.3, -0.18, 0.65],
+      ['alpine_pine_sapling', -17.5, 29.8, 1.12, 1.1, -0.12, 0.32],
+      ['alpine_pine_sapling', 17.8, 29.2, 1.08, 2.8, -0.12, 0.32],
+      ['ph_root_cluster', -10.8, 22.8, 0.92, 0.4, -0.14, 0.85],
+      ['ph_stump_alt', 11.4, 24.4, 0.95, 1.8, -0.10, 0.55],
+      ['ph_flowering_shrub', -8.4, 28.4, 1.05, 0.5, -0.06, 0],
+      ['ph_flowering_shrub', 9.0, 27.6, 1.02, 2.2, -0.06, 0],
+      ['ph_periwinkle', -5.6, 31.8, 1.35, 0.6, -0.04, 0],
+      ['ph_periwinkle', 6.4, 31.4, 1.32, 2.4, -0.04, 0],
+      ['ph_periwinkle', -3.4, 26.8, 1.25, 1.5, -0.04, 0],
+      ['ph_periwinkle', 3.8, 26.4, 1.28, 3.1, -0.04, 0],
+    ];
+    for (const [key, x, z, sc, ry, yOff, col] of fgV13) {
+      addM(key, x, z, sc, ry, yOff, 0.04, col);
+    }
+
+    // --- B. Valley / Meadows / Forest / Highland scatter ---
+    const valleyDefs: {
+      key: string;
+      target: number;
+      biomes: string[];
+      sMin: number;
+      sMax: number;
+      yOff: number;
+      colR: number;
+      harvest?: ResourceId;
+      harvestEvery?: number;
+      minNy?: number;
+    }[] = [
+      { key: 'jacaranda_tree', target: 24, biomes: ['meadow', 'forest'], sMin: 0.92, sMax: 1.42, yOff: -0.18, colR: 0.65, harvest: 'wood', harvestEvery: 4 },
+      { key: 'alpine_pine_sapling', target: 85, biomes: ['highland', 'forest'], sMin: 0.85, sMax: 1.35, yOff: -0.12, colR: 0.30 },
+      { key: 'ph_root_cluster', target: 42, biomes: ['forest', 'bank'], sMin: 0.82, sMax: 1.35, yOff: -0.18, colR: 0.85, harvest: 'wood', harvestEvery: 2 },
+      { key: 'ph_stump_alt', target: 56, biomes: ['forest', 'meadow'], sMin: 0.82, sMax: 1.32, yOff: -0.10, colR: 0.52, harvest: 'wood', harvestEvery: 2 },
+      { key: 'ph_flowering_shrub', target: 118, biomes: ['meadow', 'forest'], sMin: 0.85, sMax: 1.35, yOff: -0.08, colR: 0 },
+      { key: 'ph_periwinkle', target: 188, biomes: ['meadow', 'forest', 'bank'], sMin: 1.05, sMax: 1.65, yOff: -0.04, colR: 0, harvest: 'plant', harvestEvery: 9 },
+    ];
+    for (const cfg of valleyDefs) {
+      let placed = 0;
+      let attempts = 0;
+      while (placed < cfg.target && attempts < cfg.target * 8) {
+        attempts++;
+        const x = (rng() * 2 - 1) * 440;
+        const z = (rng() * 2 - 1) * 440;
+        if (Math.hypot(x, z - 32) < 18) continue;
+        if (!isDryAndOffPath(x, z, 0.42, 0.36, cfg.minNy ?? 0.74)) continue;
+        if (!cfg.biomes.includes(getBiome(x, z))) continue;
+        const sc = cfg.sMin + rng() * (cfg.sMax - cfg.sMin);
+        const doHarvest = cfg.harvest && cfg.harvestEvery && placed % cfg.harvestEvery === 0;
+        addM(cfg.key, x, z, sc, rng() * Math.PI * 2, cfg.yOff, 0.06, cfg.colR, doHarvest ? cfg.harvest : undefined, 2);
+        placed++;
+      }
+    }
+
+    // --- C. Desert & Oasis Deluxe CC0 Pack (Quiver trees, desert boulders, succulents, dry shrubs) ---
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.4;
+      const r = OASIS_CENTER.radius * (1.28 + rng() * 0.45);
+      const qx = OASIS_CENTER.x + Math.cos(a) * r;
+      const qz = OASIS_CENTER.z + Math.sin(a) * r;
+      if (getTerrainHeight(qx, qz) > 6.8) {
+        addM('ph_quiver_tree', qx, qz, 1.0 + rng() * 0.35, rng() * Math.PI * 2, -0.22, 0.05, 0.55, 'wood', 3);
+      }
+    }
+    let qCount = 0;
+    let dbCount = 0;
+    let dsCount = 0;
+    let dshCount = 0;
+    for (let i = 0; i < 1800 && (qCount < 34 || dbCount < 88 || dsCount < 115 || dshCount < 128); i++) {
+      const x = 225 + rng() * 490;
+      const z = -235 + rng() * 470;
+      if (Math.hypot(x - OASIS_CENTER.x, z - OASIS_CENTER.z) < OASIS_CENTER.radius + 9) continue;
+      if (getBiome(x, z) !== 'desert') continue;
+      const [, ny] = getTerrainNormal(x, z);
+      if (ny < 0.74) continue;
+      const r = rng();
+      if (r < 0.14 && qCount < 34) {
+        addM('ph_quiver_tree', x, z, 0.88 + rng() * 0.52, rng() * Math.PI * 2, -0.22, 0.06, 0.52, qCount % 3 === 0 ? 'wood' : undefined, 3);
+        qCount++;
+      } else if (r < 0.40 && dbCount < 88) {
+        addM('ph_desert_boulder', x, z, 0.85 + rng() * 1.45, rng() * Math.PI * 2, -0.35, 0.10, 1.15, dbCount % 2 === 0 ? 'stone' : 'flint', 2);
+        dbCount++;
+      } else if (r < 0.70 && dsCount < 115) {
+        addM('ph_desert_succulent', x, z, 0.90 + rng() * 0.80, rng() * Math.PI * 2, -0.04, 0.08, 0, dsCount % 5 === 0 ? 'plant' : undefined, 2);
+        dsCount++;
+      } else if (dshCount < 128) {
+        addM('ph_desert_bush', x, z, 0.85 + rng() * 0.75, rng() * Math.PI * 2, -0.06, 0.08);
+        dshCount++;
+      }
+    }
+
+    // --- D. Beaches & Tropical Islands (Lambis conch shells, coastal boulders, beach stones, dune grass) ---
+    for (const isl of ISLANDS) {
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + rng() * 0.4;
+        const r = isl.radius * (0.72 + rng() * 0.20);
+        const rx = isl.x + Math.cos(a) * r;
+        const rz = isl.z + Math.sin(a) * r;
+        const ry = getTerrainHeight(rx, rz);
+        if (ry < 0.1 || ry > 2.8) continue;
+        addM(i % 2 === 0 ? 'ph_coast_rocks' : 'ph_beach_stones', rx, rz, 0.85 + rng() * 0.65, rng() * Math.PI * 2, -0.20, 0.06, i % 2 === 0 ? 1.1 : 0, i === 0 ? 'stone' : undefined);
+      }
+      for (let i = 0; i < 8; i++) {
+        const a = rng() * Math.PI * 2;
+        const r = isl.radius * (0.58 + rng() * 0.30);
+        const sx = isl.x + Math.cos(a) * r;
+        const sz = isl.z + Math.sin(a) * r;
+        const sy = getTerrainHeight(sx, sz);
+        if (sy < 0.25 || sy > 2.5) continue;
+        addM(i % 2 === 0 ? 'ph_lambis_shell' : 'ph_beach_grass', sx, sz, i % 2 === 0 ? 0.95 + rng() * 0.55 : 0.9 + rng() * 0.7, rng() * Math.PI * 2, -0.02, 0.05);
+      }
+    }
+    let shCount = 0;
+    let bsCount = 0;
+    let crCount = 0;
+    let bgCount = 0;
+    for (let i = 0; i < 2000 && (shCount < 70 || bsCount < 80 || crCount < 42 || bgCount < 165); i++) {
+      const x = (rng() * 2 - 1) * (WORLD_HALF - 55);
+      const z = (rng() * 2 - 1) * (WORLD_HALF - 55);
+      if (getBiome(x, z) !== 'beach') continue;
+      const y = getTerrainHeight(x, z);
+      if (y < 0.25 || y > 4.6) continue;
+      const r = rng();
+      if (r < 0.22 && shCount < 70 && y < 2.4) {
+        addM('ph_lambis_shell', x, z, 0.9 + rng() * 0.65, rng() * Math.PI * 2, -0.02, 0.06, 0, shCount % 4 === 0 ? 'flint' : undefined, 2);
+        shCount++;
+      } else if (r < 0.44 && bsCount < 80 && y < 2.8) {
+        addM('ph_beach_stones', x, z, 0.8 + rng() * 0.8, rng() * Math.PI * 2, -0.10, 0.06);
+        bsCount++;
+      } else if (r < 0.58 && crCount < 42 && y < 3.6) {
+        addM('ph_coast_rocks', x, z, 0.85 + rng() * 0.85, rng() * Math.PI * 2, -0.25, 0.08, 1.25, crCount % 2 === 0 ? 'stone' : undefined, 2);
+        crCount++;
+      } else if (bgCount < 165 && y > 1.0) {
+        addM('ph_beach_grass', x, z, 0.85 + rng() * 0.85, rng() * Math.PI * 2, -0.04, 0.06);
+        bgCount++;
+      }
+    }
+
+    // --- E. Snow Mountains (Alpine pine saplings + snow-capped boulders) ---
+    let spCount = 0;
+    let srCount = 0;
+    for (let i = 0; i < 1400 && (spCount < 92 || srCount < 42); i++) {
+      const x = (rng() * 2 - 1) * 620;
+      const z = -255 - rng() * 440;
+      if (getBiome(x, z) !== 'snow_mountain') continue;
+      const y = getTerrainHeight(x, z);
+      const [, ny] = getTerrainNormal(x, z);
+      if (ny < 0.66) continue;
+      if (rng() < 0.72 && spCount < 92 && y < 64) {
+        addM('alpine_pine_sapling', x, z, 0.90 + rng() * 0.65, rng() * Math.PI * 2, -0.14, 0.05, 0.30, spCount % 5 === 0 ? 'wood' : undefined, 2);
+        spCount++;
+      } else if (srCount < 42) {
+        addM('ph_desert_boulder', x, z, 0.90 + rng() * 1.25, rng() * Math.PI * 2, -0.32, 0.10, 1.15, srCount % 2 === 0 ? 'stone' : 'crystal', 2);
+        srCount++;
+      }
+    }
+
+    const castKeys = new Set([
+      'jacaranda_tree',
+      'alpine_pine_sapling',
+      'ph_quiver_tree',
+      'ph_desert_boulder',
+      'ph_coast_rocks',
+      'ph_root_cluster',
+      'ph_stump_alt',
+    ]);
+    const microKeys = new Set(['ph_lambis_shell', 'ph_periwinkle', 'ph_beach_stones']);
+    const decorKeys = new Set(['ph_desert_succulent', 'ph_desert_bush', 'ph_beach_grass', 'ph_flowering_shrub']);
+    for (const [key, mats] of buckets.entries()) {
+      if (mats.length === 0) continue;
+      const parts = loaded.get(key);
+      if (!parts) continue;
+      const cast = castKeys.has(key);
+      const tier: 'decor' | 'micro' | 'tree' = microKeys.has(key)
+        ? 'micro'
+        : decorKeys.has(key)
+          ? 'decor'
+          : 'tree';
+      for (const p of parts) {
+        const im = new THREE.InstancedMesh(p.geometry, p.material, mats.length);
+        for (let i = 0; i < mats.length; i++) im.setMatrixAt(i, mats[i]);
+        im.instanceMatrix.needsUpdate = true;
+        im.castShadow = cast && !p.isFoliage;
         im.receiveShadow = true;
         im.computeBoundingSphere();
         this.group.add(im);

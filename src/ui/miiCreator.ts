@@ -6,9 +6,13 @@ import {
   MII_PRESETS,
   MII_SKIN_SWATCHES,
   buildMiiInstance,
+  getEffectiveBeard,
   randomizeMiiConfig,
   type MiiAccessory,
+  type MiiBackAccessory,
+  type MiiBeardStyle,
   type MiiBrowStyle,
+  type MiiBuild,
   type MiiConfig,
   type MiiEyeStyle,
   type MiiGender,
@@ -20,7 +24,7 @@ import {
 } from '../player/miiSystem';
 import { iconSvg } from '../core/icons';
 
-type CreatorTab = 'identity' | 'face' | 'hair' | 'outfit';
+type CreatorTab = 'identity' | 'face' | 'hair' | 'outfit' | 'acc';
 
 export interface MiiCreatorCallbacks {
   getOutaProto: () => THREE.Object3D | null;
@@ -34,6 +38,10 @@ const HAIR_OPTIONS: { id: MiiHairStyle; label: string }[] = [
   { id: 'ponytail', label: 'Queue' },
   { id: 'long', label: 'Long' },
   { id: 'curly', label: 'Bouclé' },
+  { id: 'bun', label: 'Chignon' },
+  { id: 'braid', label: 'Tresse' },
+  { id: 'mohawk', label: 'Crête' },
+  { id: 'wavy', label: 'Ondulé' },
   { id: 'none', label: 'Rasé' },
 ];
 
@@ -65,18 +73,41 @@ const OUTFIT_OPTIONS: { id: MiiOutfit; label: string }[] = [
   { id: 'tunic', label: 'Tunique' },
   { id: 'dress', label: 'Robe' },
   { id: 'armor', label: 'Armure' },
+  { id: 'ranger', label: 'Rôdeur' },
+  { id: 'kimono', label: 'Kimono' },
+  { id: 'explorer', label: 'Aventurier' },
 ];
 
-const ACC_OPTIONS: { id: MiiAccessory; label: string }[] = [
+const HEAD_ACC_OPTIONS: { id: MiiAccessory; label: string }[] = [
   { id: 'none', label: 'Aucun' },
   { id: 'glasses', label: 'Lunettes' },
   { id: 'headband', label: 'Bandeau' },
   { id: 'hat', label: 'Chapeau' },
+  { id: 'crown', label: 'Couronne' },
+  { id: 'mask', label: 'Masque' },
+];
+
+const BACK_ACC_OPTIONS: { id: MiiBackAccessory; label: string }[] = [
+  { id: 'none', label: 'Aucun' },
+  { id: 'scarf', label: 'Écharpe' },
+  { id: 'backpack', label: 'Sac à dos' },
+];
+
+const BEARD_OPTIONS: { id: MiiBeardStyle; label: string }[] = [
+  { id: 'none', label: 'Aucune' },
+  { id: 'short', label: 'Courte' },
+  { id: 'long', label: 'Longue' },
+];
+
+const BUILD_OPTIONS: { id: MiiBuild; label: string }[] = [
+  { id: 'petit', label: 'Petit' },
+  { id: 'normal', label: 'Normal' },
+  { id: 'grand', label: 'Grand' },
 ];
 
 /**
- * Nintendo Switch-style modular Mii Creator modal with live lazy-allocated 3D turntable preview!
- * WebGL context is created on open() and cleanly disposed on close() to stay within mobile WebGL limits.
+ * Nintendo Switch-style modular Mii Creator modal (V13 Deluxe) with live Pixar-lit 3D turntable!
+ * Expanded with 10 hairstyles, 6 outfits, 6 head + 3 back accessories, 3 beard styles, freckles, build & 9 presets.
  */
 export class MiiCreatorModal {
   private modalEl: HTMLElement;
@@ -128,6 +159,7 @@ export class MiiCreatorModal {
               <button type="button" class="chip" data-mtab="face">Visage</button>
               <button type="button" class="chip" data-mtab="hair">Cheveux</button>
               <button type="button" class="chip" data-mtab="outfit">Tenue</button>
+              <button type="button" class="chip" data-mtab="acc">Access.</button>
             </div>
             <div class="mii-controls-body" id="mii-controls-body"></div>
           </div>
@@ -143,7 +175,6 @@ export class MiiCreatorModal {
     this.previewHost = this.modalEl.querySelector('#mii-canvas-wrap')!;
     this.controlsBody = this.modalEl.querySelector('#mii-controls-body')!;
 
-    // Preset chips
     const prRow = this.modalEl.querySelector('#mii-presets-row')!;
     for (const p of MII_PRESETS) {
       const b = document.createElement('button');
@@ -187,7 +218,6 @@ export class MiiCreatorModal {
       });
     });
 
-    // Drag to rotate 3D preview
     this.previewHost.addEventListener('pointerdown', (e) => {
       this.dragging = true;
       this.autoSpin = false;
@@ -212,7 +242,13 @@ export class MiiCreatorModal {
   }
 
   public open(currentCfg: MiiConfig): void {
-    this.draft = { ...currentCfg };
+    this.draft = {
+      ...currentCfg,
+      backAccessory: currentCfg.backAccessory ?? 'none',
+      beardStyle: getEffectiveBeard(currentCfg),
+      freckles: Boolean(currentCfg.freckles),
+      build: currentCfg.build ?? 'normal',
+    };
     this.modalEl.classList.add('open');
     this.rotY = 0.25;
     this.autoSpin = true;
@@ -268,21 +304,32 @@ export class MiiCreatorModal {
       const scene = new THREE.Scene();
       const camera = new THREE.PerspectiveCamera(34, w / h, 0.1, 40);
 
-      const hemi = new THREE.HemisphereLight(0xfff4df, 0x3b4e38, 1.35);
+      // Warm Pixar-grade 3-point + soft bounce turntable lighting (zero cyan skin cast!)
+      const hemi = new THREE.HemisphereLight(0xfff3e0, 0x8f7458, 1.12);
       scene.add(hemi);
-      const key = new THREE.DirectionalLight(0xfff0d4, 2.2);
-      key.position.set(2.5, 4.2, 3.6);
+      const key = new THREE.DirectionalLight(0xfff2d8, 2.25);
+      key.position.set(2.6, 4.4, 3.8);
       scene.add(key);
-      const rim = new THREE.DirectionalLight(0x9bd6ff, 0.95);
-      rim.position.set(-2.5, 2.4, -3.0);
+      const fill = new THREE.DirectionalLight(0xdcebff, 0.62);
+      fill.position.set(-3.2, 2.2, 2.2);
+      scene.add(fill);
+      const rim = new THREE.DirectionalLight(0xffddb0, 0.90);
+      rim.position.set(-2.2, 2.8, -3.2);
       scene.add(rim);
 
       const pedestal = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.76, 0.86, 0.12, 28),
-        new THREE.MeshStandardMaterial({ color: 0x5c3c22, roughness: 0.78 })
+        new THREE.CylinderGeometry(0.76, 0.88, 0.12, 36),
+        new THREE.MeshStandardMaterial({ color: 0x6b4728, roughness: 0.74 })
       );
       pedestal.position.y = -0.06;
       scene.add(pedestal);
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.77, 0.018, 12, 48),
+        new THREE.MeshStandardMaterial({ color: 0xeec46a, roughness: 0.36, metalness: 0.45 })
+      );
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = -0.005;
+      scene.add(ring);
 
       const pivot = new THREE.Group();
       scene.add(pivot);
@@ -320,7 +367,7 @@ export class MiiCreatorModal {
       const proto = this.cb.getMiiProto();
       if (proto) {
         const inst = buildMiiInstance(proto, this.draft);
-        inst.scale.setScalar(1.06);
+        inst.scale.multiplyScalar(1.06);
         this.pivot.add(inst);
       }
     } else {
@@ -338,11 +385,11 @@ export class MiiCreatorModal {
     if (!this.camera) return;
     const isCloseup = this.draft.mode === 'mii' && (this.tab === 'face' || this.tab === 'hair');
     if (isCloseup) {
-      this.camera.position.set(0, 1.48, 2.35);
-      this.camera.lookAt(0, 1.38, 0);
+      this.camera.position.set(0, 1.50, 2.38);
+      this.camera.lookAt(0, 1.40, 0);
     } else {
-      this.camera.position.set(0, 1.24, 3.95);
-      this.camera.lookAt(0, 0.86, 0);
+      this.camera.position.set(0, 1.24, 4.05);
+      this.camera.lookAt(0, 0.88, 0);
     }
   }
 
@@ -368,8 +415,8 @@ export class MiiCreatorModal {
       const prevRot = this.pivot.rotation.y;
       const prevPos = this.camera.position.clone();
       this.pivot.rotation.y = 0.14;
-      this.camera.position.set(0, 1.48, 2.05);
-      this.camera.lookAt(0, 1.39, 0);
+      this.camera.position.set(0, 1.50, 2.08);
+      this.camera.lookAt(0, 1.40, 0);
       this.renderer.render(this.scene, this.camera);
       const dataUrl = this.renderer.domElement.toDataURL('image/png');
       this.pivot.rotation.y = prevRot;
@@ -383,6 +430,7 @@ export class MiiCreatorModal {
 
   private applyAndClose(): void {
     this.draft.name = (this.draft.name || (this.draft.mode === 'outa' ? 'Outa' : 'Aventurier')).trim().slice(0, 16);
+    this.draft.beard = getEffectiveBeard(this.draft) !== 'none';
     const portrait = this.capturePortrait();
     const out = { ...this.draft };
     this.close();
@@ -438,14 +486,13 @@ export class MiiCreatorModal {
   private renderControls(): void {
     this.controlsBody.innerHTML = '';
 
-    // Always let player rename hero even in Outa mode!
     if (this.draft.mode === 'outa') {
       const notice = document.createElement('div');
       notice.className = 'mii-outa-note';
       notice.innerHTML = `
         <strong>Outa (Modèle Pixar Temps Réel)</strong>
-        <p>Vous incarnez Outa avec fourrure volumétrique Shell Fur, cheveux peints Cycles et yeux double-sphère.</p>
-        <p>Passez sur <b>« Mon Mii »</b> pour personnaliser visage, cheveux, vêtements et accessoires.</p>
+        <p>Fourrure volumétrique Shell Fur, cheveux peints Cycles, yeux double-sphère et contour doré Fresnel.</p>
+        <p>Passez sur <b>« Mon Mii »</b> pour explorer les <b>10 coiffures, 6 tenues, couronne, masque, écharpe, sac à dos, barbes, taches de rousseur & stature</b> !</p>
       `;
       this.controlsBody.appendChild(notice);
 
@@ -469,43 +516,27 @@ export class MiiCreatorModal {
       this.controlsBody.appendChild(nameWrap);
 
       this.controlsBody.appendChild(
-        this.makeOptionRow<MiiGender>(
-          'Sexe / Genre',
-          [
-            { id: 'male', label: '♂ Homme' },
-            { id: 'female', label: '♀ Femme' },
-            { id: 'neutral', label: '✦ Libre' },
-          ],
-          this.draft.gender,
-          (v) => (this.draft.gender = v)
-        )
+        this.makeOptionRow<MiiGender>('Sexe / Genre', [
+          { id: 'male', label: '♂ Homme' },
+          { id: 'female', label: '♀ Femme' },
+          { id: 'neutral', label: '✦ Libre' },
+        ], this.draft.gender, (v) => (this.draft.gender = v))
       );
 
       this.controlsBody.appendChild(
-        this.makeOptionRow<MiiHeadShape>(
-          'Forme de tête',
-          [
-            { id: 'round', label: 'Ronde' },
-            { id: 'oval', label: 'Ovale' },
-          ],
-          this.draft.headShape,
-          (v) => (this.draft.headShape = v)
-        )
+        this.makeOptionRow<MiiBuild>('Stature / Taille', BUILD_OPTIONS, this.draft.build ?? 'normal', (v) => (this.draft.build = v))
+      );
+
+      this.controlsBody.appendChild(
+        this.makeOptionRow<MiiHeadShape>('Forme de tête', [
+          { id: 'round', label: 'Ronde' },
+          { id: 'oval', label: 'Ovale' },
+        ], this.draft.headShape, (v) => (this.draft.headShape = v))
       );
 
       this.controlsBody.appendChild(
         this.makeSwatchRow('Teint de peau', MII_SKIN_SWATCHES, this.draft.skinColor, (c) => (this.draft.skinColor = c))
       );
-
-      const beardWrap = document.createElement('div');
-      beardWrap.className = 'mii-field';
-      beardWrap.innerHTML = `<button type="button" class="chip${this.draft.beard ? ' active' : ''}" style="width:100%">Barbe : ${this.draft.beard ? 'Oui' : 'Non'}</button>`;
-      beardWrap.querySelector('button')!.addEventListener('click', () => {
-        this.draft.beard = !this.draft.beard;
-        this.rebuildPreviewModel();
-        this.renderControls();
-      });
-      this.controlsBody.appendChild(beardWrap);
       return;
     }
 
@@ -517,32 +548,58 @@ export class MiiCreatorModal {
       this.controlsBody.appendChild(this.makeOptionRow('Sourcils', BROW_OPTIONS, this.draft.browStyle, (v) => (this.draft.browStyle = v)));
       this.controlsBody.appendChild(this.makeOptionRow('Nez', NOSE_OPTIONS, this.draft.noseStyle, (v) => (this.draft.noseStyle = v)));
       this.controlsBody.appendChild(this.makeOptionRow('Bouche', MOUTH_OPTIONS, this.draft.mouthStyle, (v) => (this.draft.mouthStyle = v)));
+      this.controlsBody.appendChild(
+        this.makeOptionRow<MiiBeardStyle>('Barbe', BEARD_OPTIONS, getEffectiveBeard(this.draft), (v) => {
+          this.draft.beardStyle = v;
+          this.draft.beard = v !== 'none';
+        })
+      );
+      const freckleWrap = document.createElement('div');
+      freckleWrap.className = 'mii-field';
+      freckleWrap.innerHTML = `<button type="button" class="chip${this.draft.freckles ? ' active' : ''}" style="width:100%">Taches de rousseur : ${this.draft.freckles ? 'Oui' : 'Non'}</button>`;
+      freckleWrap.querySelector('button')!.addEventListener('click', () => {
+        this.draft.freckles = !this.draft.freckles;
+        this.rebuildPreviewModel();
+        this.renderControls();
+      });
+      this.controlsBody.appendChild(freckleWrap);
       return;
     }
 
     if (this.tab === 'hair') {
-      this.controlsBody.appendChild(this.makeOptionRow('Coupe de cheveux', HAIR_OPTIONS, this.draft.hairStyle, (v) => (this.draft.hairStyle = v)));
+      this.controlsBody.appendChild(this.makeOptionRow('Coupe de cheveux (10)', HAIR_OPTIONS, this.draft.hairStyle, (v) => (this.draft.hairStyle = v)));
       this.controlsBody.appendChild(
         this.makeSwatchRow('Couleur des cheveux', MII_HAIR_SWATCHES, this.draft.hairColor, (c) => (this.draft.hairColor = c))
       );
-      this.controlsBody.appendChild(this.makeOptionRow('Accessoire', ACC_OPTIONS, this.draft.accessory, (v) => (this.draft.accessory = v)));
       return;
     }
 
-    // outfit tab
-    this.controlsBody.appendChild(this.makeOptionRow('Style de tenue', OUTFIT_OPTIONS, this.draft.outfit, (v) => (this.draft.outfit = v)));
+    if (this.tab === 'outfit') {
+      this.controlsBody.appendChild(this.makeOptionRow('Style de tenue (6)', OUTFIT_OPTIONS, this.draft.outfit, (v) => (this.draft.outfit = v)));
+      this.controlsBody.appendChild(
+        this.makeSwatchRow('Haut / Tunique / Robe', MII_CLOTH_SWATCHES, this.draft.topColor, (c) => (this.draft.topColor = c))
+      );
+      this.controlsBody.appendChild(
+        this.makeSwatchRow('Pantalon / Bas', MII_CLOTH_SWATCHES, this.draft.bottomColor, (c) => (this.draft.bottomColor = c))
+      );
+      this.controlsBody.appendChild(
+        this.makeSwatchRow('Chaussures', ['#1f1918', '#4c2c18', '#6e4e35', '#39465c', '#d4525a', '#2e9c78', '#f2e8cf'], this.draft.shoeColor, (c) => (this.draft.shoeColor = c))
+      );
+      this.controlsBody.appendChild(
+        this.makeSwatchRow('Ceinture / Obi / Accent', ['#e09a3c', '#f2e8cf', '#d4525a', '#3578a8', '#54a348', '#8b57c4', '#e86f99', '#22a3c4'], this.draft.accentColor, (c) => (this.draft.accentColor = c))
+      );
+      return;
+    }
+
+    // acc tab (head + independent back/neck accessory!)
     this.controlsBody.appendChild(
-      this.makeSwatchRow('Haut / Tunique', MII_CLOTH_SWATCHES, this.draft.topColor, (c) => (this.draft.topColor = c))
+      this.makeOptionRow<MiiAccessory>('Accessoire de tête', HEAD_ACC_OPTIONS, this.draft.accessory, (v) => (this.draft.accessory = v))
     );
     this.controlsBody.appendChild(
-      this.makeSwatchRow('Pantalon / Jupe', MII_CLOTH_SWATCHES, this.draft.bottomColor, (c) => (this.draft.bottomColor = c))
+      this.makeOptionRow<MiiBackAccessory>('Accessoire dos / cou (cumulable)', BACK_ACC_OPTIONS, this.draft.backAccessory ?? 'none', (v) => (this.draft.backAccessory = v))
     );
     this.controlsBody.appendChild(
-      this.makeSwatchRow('Chaussures', ['#1f1918', '#4c2c18', '#6e4e35', '#39465c', '#d4525a', '#2e9c78'], this.draft.shoeColor, (c) => (this.draft.shoeColor = c))
+      this.makeSwatchRow('Couleur d’accent (couronne, écharpe, ruban)', ['#e09a3c', '#f2e8cf', '#d4525a', '#3578a8', '#54a348', '#8b57c4', '#e86f99', '#22a3c4'], this.draft.accentColor, (c) => (this.draft.accentColor = c))
     );
-    this.controlsBody.appendChild(
-      this.makeSwatchRow('Ceinture / Accent', ['#e09a3c', '#f2e8cf', '#d4525a', '#3578a8', '#54a348', '#8b57c4'], this.draft.accentColor, (c) => (this.draft.accentColor = c))
-    );
-    this.controlsBody.appendChild(this.makeOptionRow('Accessoire', ACC_OPTIONS, this.draft.accessory, (v) => (this.draft.accessory = v)));
   }
 }

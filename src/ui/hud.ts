@@ -197,7 +197,7 @@ export class GameHUD {
             <div class="start-titles">
               <div class="start-kicker">Aventure · Nature · Artisanat · Tribus</div>
               <h1 class="start-title">Le Voyage d’Outa</h1>
-              <div class="start-meta">1,6 km² · 4 biomes · 29 lieux · 90 modèles 3D Blender</div>
+              <div class="start-meta">1,6 km² · 4 biomes · 29 lieux · 110 modèles 3D (Blender + CC0)</div>
             </div>
           </div>
 

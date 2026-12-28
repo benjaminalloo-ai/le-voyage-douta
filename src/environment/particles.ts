@@ -245,5 +245,86 @@ export class AtmosphereParticles {
       }
       fa.needsUpdate = true;
     }
+
+    // V13: Living daytime butterflies drifting over sunny meadows (hidden at night/winter/heavy rain)
+    if (!this.butterflyMesh) this.initButterflies();
+    if (this.butterflyMesh && this.bfUniforms) {
+      const bfActive = dayFactor > 0.3 && state.season !== 'winter' && state.weather !== 'rain';
+      this.butterflyMesh.visible = bfActive;
+      if (bfActive) {
+        this.bfUniforms.uTime.value = elapsed;
+        const nBf = Math.max(6, Math.round(28 * scale));
+        this.butterflyMesh.count = nBf;
+        const d = this.bfDummy;
+        for (let i = 0; i < nBf; i++) {
+          const sd = this.bfSeeds[i];
+          const ox = Math.sin(elapsed * 0.28 + sd * 3.1) * 14 + Math.cos(sd * 11.7) * 9;
+          const oz = Math.cos(elapsed * 0.24 + sd * 2.7) * 14 + Math.sin(sd * 7.3) * 9;
+          const oy = 1.05 + Math.sin(elapsed * 2.2 + sd * 5.0) * 0.65 + (sd % 1.4);
+          d.position.set(playerPos.x + ox, playerPos.y + oy, playerPos.z + oz);
+          d.rotation.set(0, Math.atan2(Math.cos(elapsed * 0.28 + sd * 3.1), -Math.sin(elapsed * 0.24 + sd * 2.7)), 0);
+          d.scale.setScalar(0.75 + (sd % 0.55));
+          d.updateMatrix();
+          this.butterflyMesh.setMatrixAt(i, d.matrix);
+        }
+        this.butterflyMesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+  }
+
+  private butterflyMesh: THREE.InstancedMesh | null = null;
+  private bfUniforms: { uTime: { value: number } } | null = null;
+  private bfSeeds: number[] = [];
+  private bfDummy = new THREE.Object3D();
+
+  private initButterflies(): void {
+    const geom = new THREE.BufferGeometry();
+    // Dual rounded triangular butterfly wings hinged along X=0 so vertex shader flaps naturally!
+    const pos = new Float32Array([
+      0, 0, -0.05,   0.18, 0.04, 0.08,   0.15, 0.0, -0.10,
+      0, 0, -0.05,  -0.15, 0.0, -0.10,  -0.18, 0.04, 0.08,
+    ]);
+    geom.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    this.bfUniforms = { uTime: { value: 0 } };
+    const mat = new THREE.ShaderMaterial({
+      side: THREE.DoubleSide,
+      uniforms: this.bfUniforms,
+      vertexShader: /* glsl */ `
+        uniform float uTime;
+        varying vec3 vColor;
+        void main() {
+          #ifdef USE_INSTANCING_COLOR
+            vColor = instanceColor;
+          #else
+            vColor = vec3(1.0, 0.85, 0.35);
+          #endif
+          vec3 p = position;
+          float flap = sin(uTime * 15.0 + float(gl_InstanceID) * 1.9);
+          if (abs(p.x) > 0.01) {
+            p.y += abs(p.x) * flap * 0.92;
+          }
+          gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(p, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec3 vColor;
+        void main() {
+          gl_FragColor = vec4(vColor, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+    const maxBf = 28;
+    const im = new THREE.InstancedMesh(geom, mat, maxBf);
+    im.frustumCulled = false;
+    const palette = [0xffe066, 0x8ad8ff, 0xff94b8, 0xffffff, 0xffb36b];
+    for (let i = 0; i < maxBf; i++) {
+      this.bfSeeds.push(i * 1.618 + Math.random() * 0.8);
+      im.setColorAt(i, new THREE.Color(palette[i % palette.length]));
+    }
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    this.butterflyMesh = im;
+    this.group.add(im);
   }
 }

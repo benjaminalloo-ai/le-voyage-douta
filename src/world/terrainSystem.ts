@@ -205,8 +205,9 @@ export class TerrainSystem {
            }
 
            // Soft painterly meadow-to-trail blending (warm greens, sunlit chartreuse & rich earthy trail)
-           float macroSun = 0.94 + 0.12 * sin(vTerrainWorldPos.x * 0.055) * cos(vTerrainWorldPos.z * 0.055);
-           vec3 meadowBase = grassTex * vec3(1.02, 1.06, 0.90) * macroSun;
+           float macroSun = 0.93 + 0.14 * sin(vTerrainWorldPos.x * 0.055) * cos(vTerrainWorldPos.z * 0.055);
+           float macroFine = 0.96 + 0.08 * sin(vTerrainWorldPos.x * 0.18 + vTerrainWorldPos.z * 0.14);
+           vec3 meadowBase = grassTex * vec3(1.02, 1.06, 0.90) * macroSun * macroFine;
            vec3 groundCol = mix(forestTex * vec3(0.92, 1.02, 0.86), meadowBase, meadowW * 0.85 + 0.15);
            groundCol = mix(groundCol, pebbleTex * 1.00, bankW);
            groundCol = mix(groundCol, dirtTex * vec3(0.76, 0.56, 0.36), smoothstep(0.08, 0.72, pathW) * 0.94);
@@ -216,8 +217,9 @@ export class TerrainSystem {
            // Hand-painted rippled sand sampled strictly in desert / beach regions (0 extra cost in meadow!)
            if (desertW + beachW > 0.01) {
              vec3 sandTex = texture2D(uSandMap, vTerrainWorldPos.xz * 0.11).rgb;
-             vec3 desertCol = sandTex * vec3(1.02, 0.78, 0.48);
-             vec3 beachCol  = sandTex * vec3(1.04, 0.98, 0.82);
+             float duneShade = 0.94 + 0.10 * sin(vTerrainWorldPos.x * 0.04 + vTerrainWorldPos.z * 0.03);
+             vec3 desertCol = sandTex * vec3(1.02, 0.78, 0.48) * duneShade;
+             vec3 beachCol  = sandTex * vec3(1.04, 0.98, 0.82) * duneShade;
              diffuseColor.rgb = mix(diffuseColor.rgb, desertCol, desertW * (1.0 - rockMask * 0.65));
              diffuseColor.rgb = mix(diffuseColor.rgb, beachCol, beachW * (1.0 - rockMask * 0.45));
            }
@@ -232,7 +234,7 @@ export class TerrainSystem {
            float seasonalSnow = clamp((uSnowAmount * 1.15 - 0.12 + elevSnow) * upMask, 0.0, 1.0);
            float noiseVar = sin(vTerrainWorldPos.x * 0.09) * cos(vTerrainWorldPos.z * 0.09) * 0.08;
            float snowMask = max(smoothstep(0.08, 0.72, seasonalSnow + noiseVar * uSnowAmount), permSnowW * smoothstep(0.32, 0.72, vTerrainWorldNormal.y));
-           vec3 snowCol = vec3(0.92, 0.96, 1.00);
+           vec3 snowCol = vec3(0.92, 0.96, 1.00) * (0.96 + 0.05 * sin(vTerrainWorldPos.x * 0.12));
            diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, clamp(snowMask, 0.0, 1.0));
 
            // Soft damp darkening near shoreline & during rainfall
@@ -243,8 +245,8 @@ export class TerrainSystem {
           `#include <normal_fragment_maps>
            if (uLowDetail < 0.75) {
              float camDistT = length(vTerrainWorldPos - cameraPosition);
-             float maxNDist = uLowDetail > 0.25 ? 55.0 : 115.0;
-             float nFade = 1.0 - smoothstep(24.0, maxNDist, camDistT);
+             float maxNDist = uLowDetail > 0.25 ? 60.0 : 128.0;
+             float nFade = 1.0 - smoothstep(26.0, maxNDist, camDistT);
              if (nFade > 0.01) {
                vec2 nUv = vTerrainWorldPos.xz * 0.14;
                vec3 ng = texture2D(uGrassNormal, nUv).rgb * 2.0 - 1.0;
@@ -252,8 +254,8 @@ export class TerrainSystem {
                vec3 nc = texture2D(uCliffNormal, vec2(vTerrainWorldPos.x * 0.7 + vTerrainWorldPos.z * 0.7, vTerrainWorldPos.y * 1.15) * 0.085).rgb * 2.0 - 1.0;
                float tSlope = 1.0 - clamp(vTerrainWorldNormal.y, 0.0, 1.0);
                float tRock = smoothstep(0.18, 0.40, tSlope);
-               vec2 nXY = mix(ng.xy * 0.14, np.xy * 0.30, vBiomeMask.y);
-               nXY = mix(nXY, nc.xy * 0.38, tRock);
+               vec2 nXY = mix(ng.xy * 0.22, np.xy * 0.42, vBiomeMask.y);
+               nXY = mix(nXY, nc.xy * 0.50, tRock);
                vec3 pertWorld = vec3(nXY.x, 0.0, nXY.y);
                vec3 pertView = (viewMatrix * vec4(pertWorld, 0.0)).xyz;
                normal = normalize(normal + pertView * nFade * (1.0 - uSnowAmount * 0.65));
