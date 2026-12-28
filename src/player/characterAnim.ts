@@ -124,24 +124,45 @@ export function animateHumanoid(rig: HumanoidRigRefs, elapsed: number, p: Humano
   const breath = Math.sin(elapsed * 2.3 + ph);
   const flinch = p.flinch ?? 0;
 
-  // Pelvis bounce, sway & forward lean
+  const isHeroicIdle =
+    rig.isMii && !moving && p.onGround && !p.swimming && (!p.workPose || p.workPose === 'none') && p.swingProgress <= 0;
+
+  // Pelvis bounce, sway & heroic contrapposto hip shift
   if (rig.pelvis) {
     const bounce = p.swimming
       ? Math.sin(elapsed * 3.8 + ph) * 0.04
       : moving && p.onGround
         ? Math.abs(s1) * (0.015 + speed * 0.048)
-        : breath * 0.008;
+        : isHeroicIdle
+          ? -0.008 + breath * 0.008
+          : breath * 0.008;
     rig.pelvis.position.y = rig.pelvisBaseY + bounce;
-    rig.pelvis.rotation.y = moving && p.onGround ? -s1 * 0.10 * speed : Math.sin(elapsed * 0.9 + ph) * 0.02;
-    rig.pelvis.rotation.z = moving && p.onGround ? c1 * 0.045 * speed : 0;
+    rig.pelvis.rotation.y =
+      moving && p.onGround
+        ? -s1 * 0.10 * speed
+        : isHeroicIdle
+          ? -0.08 + Math.sin(elapsed * 0.55 + ph) * 0.025
+          : Math.sin(elapsed * 0.9 + ph) * 0.02;
+    rig.pelvis.rotation.z =
+      moving && p.onGround
+        ? c1 * 0.045 * speed
+        : isHeroicIdle
+          ? 0.032 + Math.sin(elapsed * 0.7 + ph) * 0.01
+          : 0;
   }
 
   // Torso counter-twist, breathing & lean
   if (rig.torso) {
-    const lean = p.swimming ? 0.34 : p.onGround ? speed * 0.11 : -0.05;
+    const lean = p.swimming ? 0.34 : p.onGround ? (moving ? speed * 0.13 : isHeroicIdle ? 0.025 : -0.05) : -0.05;
     rig.torso.rotation.x = lean - flinch * 0.28;
-    rig.torso.rotation.y = moving && p.onGround ? s1 * 0.14 * speed : Math.sin(elapsed * 0.8 + ph) * 0.035;
-    rig.torso.scale.y = 1.0 + breath * 0.014;
+    rig.torso.rotation.y =
+      moving && p.onGround
+        ? s1 * 0.14 * speed
+        : isHeroicIdle
+          ? 0.075 + Math.sin(elapsed * 0.6 + ph) * 0.025
+          : Math.sin(elapsed * 0.8 + ph) * 0.035;
+    rig.torso.rotation.z = isHeroicIdle ? -0.026 - Math.sin(elapsed * 0.7 + ph) * 0.008 : 0;
+    rig.torso.scale.y = 1.0 + breath * 0.012;
   }
 
   // Head stabilization & curious look-around while idle
@@ -150,6 +171,10 @@ export function animateHumanoid(rig: HumanoidRigRefs, elapsed: number, p: Humano
       rig.head.rotation.x = -speed * 0.06 + Math.abs(s1) * 0.025 * speed;
       rig.head.rotation.y = -s1 * 0.06 * speed;
       rig.head.rotation.z = -c1 * 0.02 * speed;
+    } else if (isHeroicIdle) {
+      rig.head.rotation.x = 0.01 + breath * 0.02;
+      rig.head.rotation.y = -0.02 + Math.sin(elapsed * 0.7 + ph * 1.7) * 0.085;
+      rig.head.rotation.z = -0.01 + Math.sin(elapsed * 0.45 + ph) * 0.024;
     } else {
       rig.head.rotation.x = breath * 0.025;
       rig.head.rotation.y = Math.sin(elapsed * 0.7 + ph * 1.7) * 0.11;
@@ -160,26 +185,32 @@ export function animateHumanoid(rig: HumanoidRigRefs, elapsed: number, p: Humano
   // Legs + real knee bends on Shin
   if (p.swimming) {
     const kick = Math.sin(elapsed * 7.2 + ph) * 0.42;
-    if (rig.legL) rig.legL.rotation.x = kick;
-    if (rig.legR) rig.legR.rotation.x = -kick;
+    if (rig.legL) { rig.legL.rotation.x = kick; rig.legL.rotation.z = 0; }
+    if (rig.legR) { rig.legR.rotation.x = -kick; rig.legR.rotation.z = 0; }
     if (rig.shinL) rig.shinL.rotation.x = Math.max(0.1, 0.35 + kick * 0.4);
     if (rig.shinR) rig.shinR.rotation.x = Math.max(0.1, 0.35 - kick * 0.4);
   } else if (!p.onGround) {
     // Airborne tucked jump pose
-    if (rig.legL) rig.legL.rotation.x = -0.36;
-    if (rig.legR) rig.legR.rotation.x = 0.24;
+    if (rig.legL) { rig.legL.rotation.x = -0.36; rig.legL.rotation.z = 0; }
+    if (rig.legR) { rig.legR.rotation.x = 0.24; rig.legR.rotation.z = 0; }
     if (rig.shinL) rig.shinL.rotation.x = 0.58;
     if (rig.shinR) rig.shinR.rotation.x = 0.32;
   } else if (moving) {
     const legAmp = 0.68 * speed;
-    if (rig.legL) rig.legL.rotation.x = s1 * legAmp;
-    if (rig.legR) rig.legR.rotation.x = -s1 * legAmp;
+    if (rig.legL) { rig.legL.rotation.x = s1 * legAmp; rig.legL.rotation.z = 0; }
+    if (rig.legR) { rig.legR.rotation.x = -s1 * legAmp; rig.legR.rotation.z = 0; }
     // Knee bends positively (backward) when leg lifts/recovers
     if (rig.shinL) rig.shinL.rotation.x = Math.max(0.04, (c1 * 0.5 + 0.5) * 0.72 * speed);
     if (rig.shinR) rig.shinR.rotation.x = Math.max(0.04, (-c1 * 0.5 + 0.5) * 0.72 * speed);
+  } else if (isHeroicIdle) {
+    // Relaxed contrapposto stance: weight on left-visual leg (R), slight bend on L
+    if (rig.legL) { rig.legL.rotation.x = -0.09; rig.legL.rotation.z = 0.025; }
+    if (rig.legR) { rig.legR.rotation.x = 0.02; rig.legR.rotation.z = -0.025; }
+    if (rig.shinL) rig.shinL.rotation.x = 0.14;
+    if (rig.shinR) rig.shinR.rotation.x = 0.03;
   } else {
-    if (rig.legL) rig.legL.rotation.x = 0;
-    if (rig.legR) rig.legR.rotation.x = 0;
+    if (rig.legL) { rig.legL.rotation.x = 0; rig.legL.rotation.z = 0; }
+    if (rig.legR) { rig.legR.rotation.x = 0; rig.legR.rotation.z = 0; }
     if (rig.shinL) rig.shinL.rotation.x = 0.03;
     if (rig.shinR) rig.shinR.rotation.x = 0.03;
   }
@@ -203,12 +234,19 @@ export function animateHumanoid(rig: HumanoidRigRefs, elapsed: number, p: Humano
 
   // Left-side visual arm (Arm_R in Blender +X)
   if (rig.armR) {
-    rig.armR.rotation.x = s1 * armAmp + (p.workPose === 'aim' ? -0.95 : 0);
-    rig.armR.rotation.z = rig.isMii ? 0.06 + breath * 0.015 : 0;
+    rig.armR.rotation.x =
+      isHeroicIdle ? -0.04 + breath * 0.018 : s1 * armAmp + (p.workPose === 'aim' ? -0.95 : 0);
+    rig.armR.rotation.z = rig.isMii ? (isHeroicIdle ? 0.03 + breath * 0.01 : 0.06 + breath * 0.015) : 0;
   }
   if (rig.forearmR) {
     rig.forearmR.rotation.x =
-      p.workPose === 'aim' ? -0.25 : moving ? -0.32 - Math.max(0, -s1) * 0.48 * speed : -0.18 - breath * 0.03;
+      p.workPose === 'aim'
+        ? -0.25
+        : moving
+          ? -0.32 - Math.max(0, -s1) * 0.48 * speed
+          : isHeroicIdle
+            ? -0.22 - breath * 0.025
+            : -0.18 - breath * 0.03;
   }
 
   // Right-side weapon hand (Arm_L in Blender -X)
@@ -306,19 +344,23 @@ export function animateHumanoid(rig: HumanoidRigRefs, elapsed: number, p: Humano
     if (rig.forearmL) rig.forearmL.rotation.x = -0.65;
   } else if (p.hasTool) {
     if (rig.armL) {
-      rig.armL.rotation.x = -0.36 + s1 * armAmp * 0.35;
-      rig.armL.rotation.z = rig.isMii ? -0.08 : 0;
+      rig.armL.rotation.x = isHeroicIdle ? -0.34 + breath * 0.018 : -0.36 + s1 * armAmp * 0.35;
+      rig.armL.rotation.z = rig.isMii ? (isHeroicIdle ? -0.05 : -0.08) : 0;
     }
     if (rig.forearmL) {
-      rig.forearmL.rotation.x = -0.55 - Math.max(0, s1) * 0.25 * speed;
+      rig.forearmL.rotation.x = isHeroicIdle ? -0.58 - breath * 0.02 : -0.55 - Math.max(0, s1) * 0.25 * speed;
     }
   } else {
     if (rig.armL) {
-      rig.armL.rotation.x = -s1 * armAmp;
-      rig.armL.rotation.z = rig.isMii ? -0.06 - breath * 0.015 : 0;
+      rig.armL.rotation.x = isHeroicIdle ? -0.03 + breath * 0.018 : -s1 * armAmp;
+      rig.armL.rotation.z = rig.isMii ? (isHeroicIdle ? -0.03 - breath * 0.01 : -0.06 - breath * 0.015) : 0;
     }
     if (rig.forearmL) {
-      rig.forearmL.rotation.x = moving ? -0.32 - Math.max(0, s1) * 0.48 * speed : -0.18 - breath * 0.03;
+      rig.forearmL.rotation.x = moving
+        ? -0.32 - Math.max(0, s1) * 0.48 * speed
+        : isHeroicIdle
+          ? -0.24 - breath * 0.025
+          : -0.18 - breath * 0.03;
     }
   }
 }

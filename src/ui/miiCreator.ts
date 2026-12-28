@@ -24,6 +24,7 @@ import {
   type MiiOutfit,
 } from '../player/miiSystem';
 import { iconSvg } from '../core/icons';
+import { animateHumanoid, bindHumanoidRig, type HumanoidRigRefs } from '../player/characterAnim';
 
 type CreatorTab = 'identity' | 'face' | 'hair' | 'outfit' | 'acc';
 
@@ -121,6 +122,8 @@ export class MiiCreatorModal {
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
   private pivot: THREE.Group | null = null;
+  private previewRig: HumanoidRigRefs | null = null;
+  private animElapsed = 0;
   private rafId = 0;
   private rotY = 0.25;
   private dragging = false;
@@ -368,17 +371,27 @@ export class MiiCreatorModal {
     this.scene = null;
     this.camera = null;
     this.pivot = null;
+    this.previewRig = null;
   }
 
   private rebuildPreviewModel(): void {
     if (!this.pivot) return;
     while (this.pivot.children.length > 0) this.pivot.remove(this.pivot.children[0]);
+    this.previewRig = null;
 
     if (this.draft.mode === 'mii') {
       const proto = this.cb.getMiiProto();
       if (proto) {
         const inst = buildMiiInstance(proto, this.draft);
         inst.scale.multiplyScalar(1.06);
+        this.previewRig = bindHumanoidRig(inst);
+        animateHumanoid(this.previewRig, this.animElapsed, {
+          speedNorm: 0,
+          onGround: true,
+          swimming: false,
+          swingProgress: 0,
+          hasTool: false,
+        });
         this.pivot.add(inst);
       }
     } else {
@@ -387,6 +400,7 @@ export class MiiCreatorModal {
         const clone = outa.clone(true);
         clone.scale.setScalar(1.04);
         clone.position.y = 0.02;
+        this.previewRig = bindHumanoidRig(clone);
         this.pivot.add(clone);
       }
     }
@@ -396,11 +410,15 @@ export class MiiCreatorModal {
     if (!this.camera) return;
     const isCloseup = this.draft.mode === 'mii' && (this.tab === 'face' || this.tab === 'hair');
     if (isCloseup) {
-      this.camera.position.set(0, 1.50, 2.38);
-      this.camera.lookAt(0, 1.40, 0);
+      // Young-adult V15 head sits at y ≈ 1.56..1.72 m (scale 1.06)
+      this.camera.position.set(0, 1.62, 2.02);
+      this.camera.lookAt(0, 1.56, 0);
+    } else if (this.draft.mode === 'outa') {
+      this.camera.position.set(0, 1.12, 3.85);
+      this.camera.lookAt(0, 0.80, 0);
     } else {
-      this.camera.position.set(0, 1.24, 4.05);
-      this.camera.lookAt(0, 0.88, 0);
+      this.camera.position.set(0, 1.16, 4.18);
+      this.camera.lookAt(0, 0.94, 0);
     }
   }
 
@@ -410,6 +428,16 @@ export class MiiCreatorModal {
       if (!this.renderer || !this.scene || !this.camera || !this.pivot) return;
       const dt = Math.min(0.05, (now - last) * 0.001);
       last = now;
+      this.animElapsed += dt;
+      if (this.previewRig) {
+        animateHumanoid(this.previewRig, this.animElapsed, {
+          speedNorm: 0,
+          onGround: true,
+          swimming: false,
+          swingProgress: 0,
+          hasTool: false,
+        });
+      }
       if (this.autoSpin && !this.dragging) {
         this.rotY += dt * 0.45;
       }
@@ -426,8 +454,8 @@ export class MiiCreatorModal {
       const prevRot = this.pivot.rotation.y;
       const prevPos = this.camera.position.clone();
       this.pivot.rotation.y = 0.14;
-      this.camera.position.set(0, 1.50, 2.08);
-      this.camera.lookAt(0, 1.40, 0);
+      this.camera.position.set(0, 1.60, 1.52);
+      this.camera.lookAt(0, 1.56, 0);
       this.renderer.render(this.scene, this.camera);
       const dataUrl = this.renderer.domElement.toDataURL('image/png');
       this.pivot.rotation.y = prevRot;

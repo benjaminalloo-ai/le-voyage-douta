@@ -347,7 +347,7 @@ export class PlayerRig {
     const cleanName = (cfg.name || 'Outa').trim();
     if (cfg.mode === 'mii' || (cleanName && cleanName !== 'Outa')) {
       this.nameplate = makeNameplate(cleanName || 'Aventurier', '#fff7e0', 'rgba(28, 20, 14, 0.76)');
-      this.nameplate.position.set(0, 2.48, 0);
+      this.nameplate.position.set(0, cfg.mode === 'mii' ? 2.32 : 2.48, 0);
       this.body.add(this.nameplate);
     }
 
@@ -377,9 +377,9 @@ export class PlayerRig {
       this.armR = this.miiRig.armR;
       this.placeholder.visible = false;
       this.body.add(mii);
-      // Attach directly into V10 articulated hand palm on Mii_Forearm_L (glTF Y-up: +Z front!)
+      // Attach directly into V15 sculpted hand palm on Mii_Forearm_L (glTF Y-up: +Z front!)
       if (this.miiRig.forearmL) {
-        this.attachToolSocketTo(this.miiRig.forearmL, -0.048, -0.258, 0.032);
+        this.attachToolSocketTo(this.miiRig.forearmL, -0.016, -0.290, 0.024);
       } else {
         this.attachToolSocketTo(this.armL, -0.15, -0.44, -0.06);
       }
