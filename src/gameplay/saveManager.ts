@@ -3,6 +3,7 @@ import { DEFAULT_OUTA_CONFIG } from '../player/miiSystem';
 import type { ResourceId, TradeId } from '../core/craftingData';
 import type { PlacedBuildingRecord, ToolInstance, TradeProgress } from './craftingSystem';
 import type { SeasonId, WeatherId } from '../core/types';
+import type { WorldId } from '../world/terrainMath';
 
 export interface VoxelBlockRecord {
   id: string;
@@ -16,6 +17,7 @@ export interface VoxelBlockRecord {
 export interface SaveSlotSummary {
   id: string;
   slotName: string;
+  worldId?: WorldId;
   heroName: string;
   heroMode: 'outa' | 'mii';
   level: number;
@@ -29,6 +31,7 @@ export interface SaveSlotSummary {
 export interface FullGameSave {
   id: string;
   slotName: string;
+  worldId?: WorldId;
   updatedAt: number;
   miiConfig: MiiConfig;
   playerPos: { x: number; z: number; yaw: number };
@@ -95,6 +98,7 @@ export function writeSaveSlot(save: FullGameSave): void {
     idx.push({
       id: save.id,
       slotName: save.slotName,
+      worldId: save.worldId ?? 'outa',
       heroName: save.miiConfig?.name || 'Outa',
       heroMode: save.miiConfig?.mode || 'outa',
       level: save.craft.playerLevel || 1,

@@ -2757,6 +2757,69 @@ body {
   color: #aef4ff;
 }
 
+.slot-world-tag {
+  font-size: 0.54rem;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(86, 209, 138, 0.22);
+  color: #b5f5cc;
+  margin-left: 3px;
+}
+
+.slot-world-tag.namaqualand {
+  background: rgba(242, 148, 65, 0.28);
+  color: #ffd7a6;
+}
+
+.world-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.world-switch-label {
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: rgba(248, 232, 198, 0.78);
+}
+
+.world-pill-btn {
+  border: 1px solid rgba(214, 174, 106, 0.36);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 245, 224, 0.88);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+}
+
+.world-pill-btn:hover {
+  background: rgba(255, 236, 186, 0.18);
+  border-color: rgba(248, 212, 124, 0.68);
+}
+
+.world-pill-btn.active {
+  background: linear-gradient(135deg, #f8d47c, #d9912b);
+  color: #21180b;
+  border-color: rgba(255, 232, 168, 0.92);
+  box-shadow: 0 3px 12px rgba(217, 145, 43, 0.35);
+}
+
+.world-pill-btn.namaqualand.active {
+  background: linear-gradient(135deg, #ffb46b, #d8642a);
+  color: #211008;
+  border-color: rgba(255, 205, 148, 0.92);
+  box-shadow: 0 3px 12px rgba(216, 100, 42, 0.4);
+}
+
 .slot-btns {
   display: flex;
   gap: 4px;

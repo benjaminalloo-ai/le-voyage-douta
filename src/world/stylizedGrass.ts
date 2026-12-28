@@ -5,6 +5,7 @@ import {
   getBiome,
   getPathFactor,
   getWaterSurfaceHeight,
+  IS_NAMAQUALAND,
 } from './terrainMath';
 import type { ColliderCircle, QualityId, WorldState } from '../core/types';
 
@@ -107,14 +108,14 @@ export class StylizedGrassSystem {
     uFogDensity: { value: 0.0024 },
   };
 
-  private springBase = new THREE.Color(0x2f863b);
-  private springTip = new THREE.Color(0xc6eb5c);
-  private summerBase = new THREE.Color(0x267434);
-  private summerTip = new THREE.Color(0xa6d94c);
-  private autumnBase = new THREE.Color(0x6e5e26);
-  private autumnTip = new THREE.Color(0xeab84e);
-  private winterBase = new THREE.Color(0x68808a);
-  private winterTip = new THREE.Color(0xe2eef8);
+  private springBase = new THREE.Color(IS_NAMAQUALAND ? 0x6f7c34 : 0x2f863b);
+  private springTip = new THREE.Color(IS_NAMAQUALAND ? 0xd9c95a : 0xc6eb5c);
+  private summerBase = new THREE.Color(IS_NAMAQUALAND ? 0x7c742c : 0x267434);
+  private summerTip = new THREE.Color(IS_NAMAQUALAND ? 0xe3b854 : 0xa6d94c);
+  private autumnBase = new THREE.Color(IS_NAMAQUALAND ? 0x8a5f2a : 0x6e5e26);
+  private autumnTip = new THREE.Color(IS_NAMAQUALAND ? 0xe8a446 : 0xeab84e);
+  private winterBase = new THREE.Color(IS_NAMAQUALAND ? 0x6b7768 : 0x68808a);
+  private winterTip = new THREE.Color(IS_NAMAQUALAND ? 0xcfd6b8 : 0xe2eef8);
 
   constructor(colliders: ColliderCircle[]) {
     this.colliders = colliders;
@@ -265,7 +266,7 @@ export class StylizedGrassSystem {
       if (dx * dx + dz * dz > rSq) continue;
       if (col.r < 0.65 || col.r > 3.2) continue;
       const biome = getBiome(col.x, col.z);
-      if (biome === 'desert' || biome === 'ocean' || biome === 'beach' || biome === 'snow_mountain') continue;
+      if ((!IS_NAMAQUALAND && biome === 'desert') || biome === 'ocean' || biome === 'beach' || biome === 'snow_mountain') continue;
       const tuftsAround = 4;
       for (let t = 0; t < tuftsAround && placed < target; t++) {
         const h1 = hash2(Math.round(col.x * 10) + t * 13, Math.round(col.z * 10) - t * 7);
@@ -298,7 +299,8 @@ export class StylizedGrassSystem {
         const dSq = dx * dx + dz * dz;
         if (dSq > rSq) continue;
         const biome = getBiome(gx, gz);
-        if (biome === 'desert' || biome === 'ocean' || biome === 'beach' || biome === 'snow_mountain') continue;
+        if ((!IS_NAMAQUALAND && biome === 'desert') || biome === 'ocean' || biome === 'beach' || biome === 'snow_mountain') continue;
+        if (IS_NAMAQUALAND && h1 > 0.58) continue; // let red terracotta earth shine between tufts
         if (getPathFactor(gx, gz) > 0.44) continue;
         const gy = getTerrainHeight(gx, gz);
         const wY = getWaterSurfaceHeight(gx, gz);

@@ -3,6 +3,7 @@ import {
   getPathFactor,
   getTerrainHeight,
   getWaterSurfaceHeight,
+  IS_NAMAQUALAND,
   ISLANDS,
   POINTS_OF_INTEREST,
   WATER_Y_OCEAN,
@@ -77,7 +78,7 @@ export class GtaMinimap {
       <div class="fullmap-card">
         <div class="fullmap-head">
           <div>
-            <strong>Carte d'Exploration · 1600 × 1600 m</strong>
+            <strong>${IS_NAMAQUALAND ? 'Réserve de Namaqualand · 1600 × 1600 m' : 'Carte d\'Exploration · 1600 × 1600 m'}</strong>
             <span class="fullmap-sub" id="fullmap-pct">0 % découvert</span>
           </div>
           <button type="button" class="fullmap-close" id="fullmap-close" aria-label="Fermer">✕</button>
@@ -86,10 +87,17 @@ export class GtaMinimap {
           <canvas id="fullmap-canvas" width="560" height="560"></canvas>
         </div>
         <div class="fullmap-legend">
-          <span><i style="background:#3e8442"></i>Forêt & Plaines</span>
-          <span><i style="background:#dfc068"></i>Désert & Oasis</span>
-          <span><i style="background:#26a6c7"></i>Océan & Îles</span>
-          <span><i style="background:#e6eff6"></i>Montagnes</span>
+          ${
+            IS_NAMAQUALAND
+              ? `<span><i style="background:#c47a4c"></i>Plateau ocre</span>
+                 <span><i style="background:#e29a3b"></i>Fleurs & Gazanias</span>
+                 <span><i style="background:#8e5038"></i>Koppies granitiques</span>
+                 <span><i style="background:#38a8a8"></i>Oasis</span>`
+              : `<span><i style="background:#3e8442"></i>Forêt & Plaines</span>
+                 <span><i style="background:#dfc068"></i>Désert & Oasis</span>
+                 <span><i style="background:#26a6c7"></i>Océan & Îles</span>
+                 <span><i style="background:#e6eff6"></i>Montagnes</span>`
+          }
           <span><i style="background:#050709"></i>Inexploré</span>
           <span>♛ Centre du Village</span>
         </div>
@@ -166,6 +174,26 @@ export class GtaMinimap {
             g = 166 * (1 - depth) + 102 * depth;
             b = 162 * (1 - depth) + 124 * depth;
           }
+        } else if (IS_NAMAQUALAND) {
+          if (biome === 'meadow') {
+            r = 216; g = 152; b = 68;
+          } else if (biome === 'highland') {
+            r = 148; g = 88; b = 62;
+          } else if (biome === 'bank') {
+            r = 204; g = 176; b = 126;
+          } else {
+            r = 196; g = 122; b = 76;
+          }
+          const contour = Math.abs((h % 8) - 4) > 3.68 ? -16 : 0;
+          if (p > 0.15) {
+            r = r * (1 - p * 0.68) + 234 * p * 0.68;
+            g = g * (1 - p * 0.68) + 196 * p * 0.68;
+            b = b * (1 - p * 0.68) + 138 * p * 0.68;
+          }
+          const sMult = 1 + shade;
+          r = r * sMult + contour;
+          g = g * sMult + contour;
+          b = b * sMult + contour;
         } else {
           if (biome === 'desert') {
             r = 228; g = 186; b = 104;
@@ -464,9 +492,9 @@ export class GtaMinimap {
       // Subtle compass hint for undiscovered ocean islands & biomes
       fctx.fillStyle = 'rgba(255,255,255,0.48)';
       fctx.font = 'bold 12px system-ui, sans-serif';
-      if (!fog.isExplored(0, -480)) fctx.fillText('▲ Cimes enneigées', fw2 * 0.5, 42);
-      if (!fog.isExplored(450, 0)) fctx.fillText('Désert ▶', fw2 - 58, fh2 * 0.48);
-      if (!fog.isExplored(-400, 480)) fctx.fillText('▼ Océan & Îles', fw2 * 0.44, fh2 - 22);
+      if (!fog.isExplored(0, -480)) fctx.fillText(IS_NAMAQUALAND ? '▲ Belvédère du Plateau' : '▲ Cimes enneigées', fw2 * 0.5, 42);
+      if (!fog.isExplored(450, 0)) fctx.fillText(IS_NAMAQUALAND ? 'Oasis ▶' : 'Désert ▶', fw2 - 58, fh2 * 0.48);
+      if (!fog.isExplored(-400, 480)) fctx.fillText(IS_NAMAQUALAND ? '▼ Jardins d’Éternelles' : '▼ Océan & Îles', fw2 * 0.44, fh2 - 22);
       fctx.font = 'bold 10px system-ui, sans-serif';
       for (const isl of ISLANDS) {
         if (!fog.isExplored(isl.x, isl.z)) continue;

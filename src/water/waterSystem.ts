@@ -9,6 +9,7 @@ import {
   WATER_Y_OCEAN,
   OASIS_CENTER,
   WATERFALLS,
+  IS_NAMAQUALAND,
   type WaterfallSpec,
 } from '../world/terrainMath';
 import type { SkyColors } from '../environment/skySystem';
@@ -137,20 +138,25 @@ export class WaterSystem {
     const foamTex = loader.load('./textures/waterfall_foam.jpg');
     foamTex.wrapS = foamTex.wrapT = THREE.RepeatWrapping;
 
-    const planes = [
-      // Upper alpine stream flowing SE toward Grand Cascade
-      { cx: -75, cz: -206, w: 145, d: 138, y: WATER_Y_UPPER, flow: new THREE.Vector2(0.45, 0.9) },
-      // Middle emerald river flowing E toward Fern Cascade
-      { cx: 36, cz: -76, w: 196, d: 124, y: WATER_Y_MID, flow: new THREE.Vector2(0.88, 0.42) },
-      // Lower Crystal Meadow Lake & valley river flowing gently SW
-      { cx: -40, cz: 132, w: 560, d: 290, y: WATER_Y_LOW, flow: new THREE.Vector2(-0.55, 0.55) },
-      // Desert Oasis pond
-      { cx: OASIS_CENTER.x, cz: OASIS_CENTER.z, w: 96, d: 96, y: WATER_Y_OASIS, flow: new THREE.Vector2(0.25, 0.1) },
-      // South Ocean (catches river mouth & surrounds palm/treasure islands)
-      { cx: 0, cz: 536, w: 1620, d: 532, y: WATER_Y_OCEAN, flow: new THREE.Vector2(0.35, -0.82) },
-      // West Ocean (surrounds coral island without touching interior Meadow Lake)
-      { cx: -556, cz: -10, w: 492, d: 620, y: WATER_Y_OCEAN, flow: new THREE.Vector2(0.85, 0.25) },
-    ];
+    const planes = IS_NAMAQUALAND
+      ? [
+          // Namaqualand crystalline rock-pool oasis
+          { cx: OASIS_CENTER.x, cz: OASIS_CENTER.z, w: 108, d: 108, y: WATER_Y_OASIS, flow: new THREE.Vector2(0.18, 0.08) },
+        ]
+      : [
+          // Upper alpine stream flowing SE toward Grand Cascade
+          { cx: -75, cz: -206, w: 145, d: 138, y: WATER_Y_UPPER, flow: new THREE.Vector2(0.45, 0.9) },
+          // Middle emerald river flowing E toward Fern Cascade
+          { cx: 36, cz: -76, w: 196, d: 124, y: WATER_Y_MID, flow: new THREE.Vector2(0.88, 0.42) },
+          // Lower Crystal Meadow Lake & valley river flowing gently SW
+          { cx: -40, cz: 132, w: 560, d: 290, y: WATER_Y_LOW, flow: new THREE.Vector2(-0.55, 0.55) },
+          // Desert Oasis pond
+          { cx: OASIS_CENTER.x, cz: OASIS_CENTER.z, w: 96, d: 96, y: WATER_Y_OASIS, flow: new THREE.Vector2(0.25, 0.1) },
+          // South Ocean (catches river mouth & surrounds palm/treasure islands)
+          { cx: 0, cz: 536, w: 1620, d: 532, y: WATER_Y_OCEAN, flow: new THREE.Vector2(0.35, -0.82) },
+          // West Ocean (surrounds coral island without touching interior Meadow Lake)
+          { cx: -556, cz: -10, w: 492, d: 620, y: WATER_Y_OCEAN, flow: new THREE.Vector2(0.85, 0.25) },
+        ];
 
     for (const p of planes) {
       const uniforms: WaterUniformSet = {

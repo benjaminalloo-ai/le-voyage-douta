@@ -43,6 +43,7 @@ import {
   type FullGameSave,
 } from './gameplay/saveManager';
 import { MultiplayerManager } from './multiplayer/mpManager';
+import { ACTIVE_WORLD_ID, IS_NAMAQUALAND } from './world/terrainMath';
 import { BLOCK_DEF_MAP, VoxelBlockSystem } from './world/voxelBlocks';
 
 const SEASON_ORDER: SeasonId[] = ['spring', 'summer', 'autumn', 'winter'];
@@ -328,8 +329,10 @@ async function bootstrap() {
   let loadingSlot = false;
   let saveTimer: number | null = null;
 
+  const getWorldSlots = () => listSaveSlots().filter((s) => (s.worldId ?? 'outa') === ACTIVE_WORLD_ID);
+
   const getSaveSummary = () => {
-    const slots = listSaveSlots();
+    const slots = getWorldSlots();
     if (slots.length > 0) {
       const s = slots[0];
       return { level: s.level, buildings: s.buildingsCount, discovered: s.discoveredCount };
@@ -349,6 +352,7 @@ async function bootstrap() {
     const save: FullGameSave = {
       id: activeSlotId,
       slotName: activeSlotName,
+      worldId: ACTIVE_WORLD_ID,
       updatedAt: Date.now(),
       miiConfig: { ...activeMiiConfig },
       playerPos: { x: player.position.x, z: player.position.z, yaw: player.yaw },
@@ -821,6 +825,15 @@ async function bootstrap() {
       restartNewGame(hud.getSelectedEnemyCount());
       return;
     }
+    const targetWorld = save.worldId ?? 'outa';
+    if (targetWorld !== ACTIVE_WORLD_ID) {
+      const url = new URL(location.href);
+      if (targetWorld === 'namaqualand') url.searchParams.set('world', 'namaqualand');
+      else url.searchParams.delete('world');
+      url.searchParams.set('slot', save.id);
+      location.href = url.toString();
+      return;
+    }
     applyLoadedSlot(save);
     isMenuActive = false;
     sound.unlock();
@@ -845,9 +858,9 @@ async function bootstrap() {
     placement.setTeamColor(state.teamColor);
     fishing.cancel();
     gameEnded = false;
-    const slots = listSaveSlots();
+    const slots = getWorldSlots();
     activeSlotId = createSlotId();
-    activeSlotName = `Aventure #${slots.length + 1}`;
+    activeSlotName = IS_NAMAQUALAND ? `Namaqualand #${slots.length + 1}` : `Aventure #${slots.length + 1}`;
     player.teleport(0, 32);
     syncHeldTool();
     spawnWorldEntities(enemyCount);
@@ -857,7 +870,9 @@ async function bootstrap() {
     hud.showToast(
       'Nouvelle partie',
       enemyCount === 0 ? 'Mode exploration libre' : `${enemyCount} tribu(s) rivale(s)`,
-      'Construisez votre village, vos blocs et battez les chefs rivaux !',
+      IS_NAMAQUALAND
+        ? 'Explorez les koppies granitiques, les gazanias et l’oasis !'
+        : 'Construisez votre village, vos blocs et battez les chefs rivaux !',
       3.4
     );
   };
@@ -877,7 +892,7 @@ async function bootstrap() {
 
   const hud = new GameHUD(uiRoot, state, player, exploration, {
     onEnter: (enemyCount) => {
-      const slots = listSaveSlots();
+      const slots = getWorldSlots();
       if (slots.length > 0 && !activeSlotId) {
         loadSlotAndEnter(slots[0].id);
         return;
@@ -888,7 +903,7 @@ async function bootstrap() {
       gameEnded = false;
       if (!activeSlotId) {
         activeSlotId = createSlotId();
-        activeSlotName = `Aventure #${slots.length + 1}`;
+        activeSlotName = IS_NAMAQUALAND ? `Namaqualand #${slots.length + 1}` : `Aventure #${slots.length + 1}`;
         spawnWorldEntities(enemyCount);
         saveActiveSlot();
       }
@@ -1446,7 +1461,22 @@ async function bootstrap() {
   spawnWorldEntities(hud.getSelectedEnemyCount());
   water.addLilyRipples(assets.lilyPositions);
   hud.setSaveSummary(getSaveSummary());
-  hud.setProgress(100, 'La forêt d’Outa est prête !');
+  hud.setProgress(100, IS_NAMAQUALAND ? 'Réserve de Namaqualand prête !' : 'La forêt d’Outa est prête !');
+
+  // Auto-resume a specific save slot when redirected across worlds (?world=...&slot=...)
+  const urlSlotId = new URLSearchParams(location.search).get('slot');
+  if (urlSlotId) {
+    const cleanUrl = new URL(location.href);
+    cleanUrl.searchParams.delete('slot');
+    history.replaceState(null, '', cleanUrl.toString());
+    const targetSave = loadSaveSlot(urlSlotId);
+    if (targetSave && (targetSave.worldId ?? 'outa') === ACTIVE_WORLD_ID) {
+      setTimeout(() => {
+        hud.hideStartMenu();
+        loadSlotAndEnter(urlSlotId);
+      }, 280);
+    }
+  }
 
   // If opened with ?join=OUTA-XXXX invite link, prefill multiplayer modal automatically!
   const urlJoinCode = new URLSearchParams(location.search).get('join');

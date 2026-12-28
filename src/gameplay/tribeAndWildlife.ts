@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getBiome, getTerrainHeight, getWaterSurfaceHeight, ISLANDS, OASIS_CENTER, WORLD_HALF } from '../world/terrainMath';
+import { getBiome, getTerrainHeight, getWaterSurfaceHeight, IS_NAMAQUALAND, ISLANDS, OASIS_CENTER, WORLD_HALF } from '../world/terrainMath';
 import type { ResourceId, VillagerRole } from '../core/craftingData';
 import type { HarvestNode } from '../world/assetsAndProps';
 import { buildMiiInstance, generateVillagerMii, makeNameplate } from '../player/miiSystem';
@@ -131,11 +131,17 @@ function makeHpBar(width = 1.1, color = 0x56df94): THREE.Mesh {
   return fill;
 }
 
-const TRIBE_CONFIGS = [
-  { name: 'Tribu de l’Ouest', color: '#eb5768', hex: 0xeb5768, x: -136, z: -26 },
-  { name: 'Clan des Cimes', color: '#a86bf5', hex: 0xa86bf5, x: -102, z: -158 },
-  { name: 'Meute de la Rive', color: '#f28b30', hex: 0xf28b30, x: 112, z: -48 },
-];
+const TRIBE_CONFIGS = IS_NAMAQUALAND
+  ? [
+      { name: 'Clan du Granite', color: '#eb5768', hex: 0xeb5768, x: -128, z: -42 },
+      { name: 'Tribu des Kokerbooms', color: '#a86bf5', hex: 0xa86bf5, x: 136, z: -68 },
+      { name: 'Meute Ocre', color: '#f28b30', hex: 0xf28b30, x: -84, z: 152 },
+    ]
+  : [
+      { name: 'Tribu de l’Ouest', color: '#eb5768', hex: 0xeb5768, x: -136, z: -26 },
+      { name: 'Clan des Cimes', color: '#a86bf5', hex: 0xa86bf5, x: -102, z: -158 },
+      { name: 'Meute de la Rive', color: '#f28b30', hex: 0xf28b30, x: 112, z: -48 },
+    ];
 
 export class TribeAndWildlifeSystem {
   public readonly group = new THREE.Group();
@@ -237,18 +243,27 @@ export class TribeAndWildlifeSystem {
   }
 
   public spawnWildlife(): void {
-    const counts: [AnimalKind, number, number, number][] = [
-      ['rabbit', 14, 14, 120],
-      ['boar', 8, 36, 150],
-      ['deer', 9, 28, 165],
-      ['fox', 7, 30, 155],
-      ['sheep', 8, 20, 105],
-      ['wolf', 7, 58, 175],
-      ['bear', 3, 72, 185],
-      ['camel', 12, 0, 0], // Desert & Oasis!
-      ['crab', 16, 0, 0],  // Ocean beaches & 3 islands!
-      ['goat', 12, 0, 0],  // Snow Mountains!
-    ];
+    const counts: [AnimalKind, number, number, number][] = IS_NAMAQUALAND
+      ? [
+          ['rabbit', 12, 16, 135],
+          ['fox', 9, 26, 175],
+          ['sheep', 6, 20, 110],
+          ['wolf', 6, 65, 195],
+          ['camel', 12, 0, 0], // Desert plateau & Namaqualand oasis!
+          ['goat', 14, 0, 0],  // Granite koppies & red canyon!
+        ]
+      : [
+          ['rabbit', 14, 14, 120],
+          ['boar', 8, 36, 150],
+          ['deer', 9, 28, 165],
+          ['fox', 7, 30, 155],
+          ['sheep', 8, 20, 105],
+          ['wolf', 7, 58, 175],
+          ['bear', 3, 72, 185],
+          ['camel', 12, 0, 0], // Desert & Oasis!
+          ['crab', 16, 0, 0],  // Ocean beaches & 3 islands!
+          ['goat', 12, 0, 0],  // Snow Mountains!
+        ];
     let idx = 0;
     for (const [kind, num, minR, maxR] of counts) {
       const st = ANIMAL_STATS[kind];
@@ -257,7 +272,16 @@ export class TribeAndWildlifeSystem {
         let ax = 0;
         let az = 0;
         if (kind === 'camel') {
-          if (j < 4) {
+          if (IS_NAMAQUALAND) {
+            if (j < 5) {
+              const a = (j / 5) * Math.PI * 2 + 0.5;
+              ax = OASIS_CENTER.x + Math.cos(a) * (OASIS_CENTER.radius + 12);
+              az = OASIS_CENTER.z + Math.sin(a) * (OASIS_CENTER.radius + 12);
+            } else {
+              ax = -170 + ((j * 79) % 340);
+              az = -150 + ((j * 97) % 300);
+            }
+          } else if (j < 4) {
             const a = (j / 4) * Math.PI * 2 + 0.4;
             ax = OASIS_CENTER.x + Math.cos(a) * (OASIS_CENTER.radius + 14);
             az = OASIS_CENTER.z + Math.sin(a) * (OASIS_CENTER.radius + 14);
@@ -276,8 +300,15 @@ export class TribeAndWildlifeSystem {
             az = 292 + ((j * 17) % 24);
           }
         } else if (kind === 'goat') {
-          ax = -260 + ((j * 67) % 520);
-          az = -335 - ((j * 43) % 195);
+          if (IS_NAMAQUALAND) {
+            const ang = (j * 2.399) + 0.3;
+            const rad = 58 + ((j * 29) % 165);
+            ax = Math.cos(ang) * rad;
+            az = 12 + Math.sin(ang) * rad;
+          } else {
+            ax = -260 + ((j * 67) % 520);
+            az = -335 - ((j * 43) % 195);
+          }
         } else {
           for (let t = 0; t < 24; t++) {
             const ang = (idx * 1.618 + t * 0.72) * Math.PI * 2;
@@ -286,13 +317,22 @@ export class TribeAndWildlifeSystem {
             az = 26 + Math.sin(ang) * rad;
             const b = getBiome(ax, az);
             const wy = getWaterSurfaceHeight(ax, az);
-            if ((b === 'forest' || b === 'meadow' || b === 'highland' || b === 'bank') && (wy === null || getTerrainHeight(ax, az) > wy + 0.4)) break;
+            const okBiome = IS_NAMAQUALAND
+              ? b !== 'ocean' && b !== 'beach'
+              : b === 'forest' || b === 'meadow' || b === 'highland' || b === 'bank';
+            if (okBiome && (wy === null || getTerrainHeight(ax, az) > wy + 0.4)) break;
           }
         }
         // Signature wildlife sightlines
-        if (kind === 'deer' && j === 0) { ax = -15; az = 22; }
-        if (kind === 'sheep' && j === 0) { ax = 13; az = 28; }
-        if (kind === 'fox' && j === 0) { ax = 15; az = 12; }
+        if (IS_NAMAQUALAND) {
+          if (kind === 'camel' && j === 0) { ax = -18; az = 18; }
+          if (kind === 'goat' && j === 0) { ax = 16; az = 16; }
+          if (kind === 'fox' && j === 0) { ax = 11; az = 26; }
+        } else {
+          if (kind === 'deer' && j === 0) { ax = -15; az = 22; }
+          if (kind === 'sheep' && j === 0) { ax = 13; az = 28; }
+          if (kind === 'fox' && j === 0) { ax = 15; az = 12; }
+        }
 
         const g = this.cloneProto(st.model);
         g.scale.setScalar(st.scale);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getTerrainHeight } from '../world/terrainMath';
+import { getTerrainHeight, IS_NAMAQUALAND } from '../world/terrainMath';
 
 interface BeamDef {
   x: number;
@@ -58,24 +58,31 @@ export class SunbeamSystem {
       `,
     });
 
-    const beams: BeamDef[] = [
-      // Hero spawn jungle trail -> mossy arch -> rope bridge -> carved temple ruin diagonal golden rays!
-      { x: -1.5, z: 16.5, w: 6.4, h: 25.0, rotY: 0.18, tiltZ: -0.44, phase: 0.0 },
-      { x: 1.8, z: 10.5, w: 8.8, h: 27.0, rotY: -0.14, tiltZ: -0.42, phase: 1.4 },
-      { x: 0.2, z: 2.0, w: 11.2, h: 28.0, rotY: 0.08, tiltZ: -0.40, phase: 2.7 },
-      { x: -4.2, z: 19.5, w: 5.8, h: 23.0, rotY: 0.32, tiltZ: -0.46, phase: 0.8 },
-      { x: 3.8, z: 15.0, w: 6.2, h: 24.0, rotY: -0.28, tiltZ: -0.43, phase: 1.9 },
-      // V14 hero shafts directly illuminating the Start Menu mossy archway & bridge approach
-      { x: -0.6, z: 25.5, w: 5.6, h: 22.0, rotY: 0.12, tiltZ: -0.44, phase: 0.4 },
-      { x: -63.0, z: 36.0, w: 10.0, h: 28.0, rotY: 0.40, tiltZ: -0.42, phase: 2.2 },
-      // Cross planes for volumetric parallax at any camera orbit angle
-      { x: 0.5, z: 9.0, w: 7.8, h: 25.0, rotY: 1.42, tiltZ: -0.42, phase: 3.1 },
-      { x: 0.2, z: 1.5, w: 9.0, h: 27.0, rotY: 1.55, tiltZ: -0.40, phase: 4.2 },
-      // Waterfalls & ancient arch shafts
-      { x: -42.0, z: -130.0, w: 16.0, h: 38.0, rotY: 0.3, tiltZ: -0.38, phase: 0.5 },
-      { x: 112.0, z: -10.0, w: 14.0, h: 34.0, rotY: -0.4, tiltZ: -0.40, phase: 2.1 },
-      { x: -72.0, z: -16.0, w: 12.0, h: 30.0, rotY: 0.6, tiltZ: -0.42, phase: 1.2 },
-    ];
+    const beams: BeamDef[] = IS_NAMAQUALAND
+      ? [
+          { x: -12.0, z: 12.0, w: 10.0, h: 30.0, rotY: 0.25, tiltZ: -0.46, phase: 0.2 },
+          { x: 14.0, z: 8.0, w: 9.0, h: 28.0, rotY: -0.22, tiltZ: -0.44, phase: 1.5 },
+          { x: -22.0, z: -16.0, w: 12.0, h: 32.0, rotY: 0.40, tiltZ: -0.42, phase: 2.6 },
+          { x: 185.0, z: 42.0, w: 16.0, h: 34.0, rotY: 0.15, tiltZ: -0.42, phase: 0.8 },
+        ]
+      : [
+          // Hero spawn jungle trail -> mossy arch -> rope bridge -> carved temple ruin diagonal golden rays!
+          { x: -1.5, z: 16.5, w: 6.4, h: 25.0, rotY: 0.18, tiltZ: -0.44, phase: 0.0 },
+          { x: 1.8, z: 10.5, w: 8.8, h: 27.0, rotY: -0.14, tiltZ: -0.42, phase: 1.4 },
+          { x: 0.2, z: 2.0, w: 11.2, h: 28.0, rotY: 0.08, tiltZ: -0.40, phase: 2.7 },
+          { x: -4.2, z: 19.5, w: 5.8, h: 23.0, rotY: 0.32, tiltZ: -0.46, phase: 0.8 },
+          { x: 3.8, z: 15.0, w: 6.2, h: 24.0, rotY: -0.28, tiltZ: -0.43, phase: 1.9 },
+          // V14 hero shafts directly illuminating the Start Menu mossy archway & bridge approach
+          { x: -0.6, z: 25.5, w: 5.6, h: 22.0, rotY: 0.12, tiltZ: -0.44, phase: 0.4 },
+          { x: -63.0, z: 36.0, w: 10.0, h: 28.0, rotY: 0.40, tiltZ: -0.42, phase: 2.2 },
+          // Cross planes for volumetric parallax at any camera orbit angle
+          { x: 0.5, z: 9.0, w: 7.8, h: 25.0, rotY: 1.42, tiltZ: -0.42, phase: 3.1 },
+          { x: 0.2, z: 1.5, w: 9.0, h: 27.0, rotY: 1.55, tiltZ: -0.40, phase: 4.2 },
+          // Waterfalls & ancient arch shafts
+          { x: -42.0, z: -130.0, w: 16.0, h: 38.0, rotY: 0.3, tiltZ: -0.38, phase: 0.5 },
+          { x: 112.0, z: -10.0, w: 14.0, h: 34.0, rotY: -0.4, tiltZ: -0.40, phase: 2.1 },
+          { x: -72.0, z: -16.0, w: 12.0, h: 30.0, rotY: 0.6, tiltZ: -0.42, phase: 1.2 },
+        ];
 
     const geo = new THREE.PlaneGeometry(1, 1);
     for (const b of beams) {

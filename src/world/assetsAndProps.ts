@@ -12,6 +12,7 @@ import {
   WATER_Y_LOW,
   ISLANDS,
   OASIS_CENTER,
+  IS_NAMAQUALAND,
 } from './terrainMath';
 import { seededRng, fbm2D } from '../core/noise';
 import type { ColliderCircle, QualityPreset, WorldState } from '../core/types';
@@ -245,108 +246,155 @@ export class WorldAssets {
     const loader = new GLTFLoader();
     const maxAniso = isMobile ? 4 : 8;
     const vectorFernTex = createVectorFernTexture(maxAniso);
-    const assetNames = [
-      // Core trees & V1 props (12)
-      'oak_lod0',
-      'oak_lod1',
-      'pine',
-      'birch',
-      'bush',
-      'boulder_1',
-      'boulder_2',
-      'stump',
-      'fallen_log',
-      'fern',
-      'mushroom_cluster',
-      'stone_cairn',
-      // Upgraded V2 bridge + 17 V2 Blender nature/story assets (18)
-      'wood_bridge',
-      'grass_clump_1',
-      'grass_clump_2',
-      'willow',
-      'autumn_maple',
-      'cypress',
-      'berry_bush',
-      'reeds',
-      'flower_patch_1',
-      'flower_patch_2',
-      'water_lily_flower',
-      'cliff_rock',
-      'river_pebbles',
-      'shelf_mushrooms',
-      'wooden_signpost',
-      'ancient_arch',
-      'bench_log',
-      'campfire_ring',
-      // V3 Crafting, Harvesting & Houses (9 -> total 39!)
-      'crystal_node',
-      'craft_crate',
-      'craft_lantern_post',
-      'craft_fence',
-      'craft_well',
-      'craft_workbench',
-      'house_cabin',
-      'house_stone',
-      'house_villa',
-      // V5 Tribe HQ / Guard Post
-      'tribe_totem',
-      // V6 Ancient Jungle Transformation (7)
-      'ancient_jungle_tree',
-      'jungle_palm',
-      'temple_ruin',
-      'rope_bridge',
-      'hanging_vines',
-      'glow_mushroom',
-      'exposed_roots',
-      // V7 Poly Haven CC0 Photogrammetry Nature Pack (16) + Bespoke Trees/Flora (3)
-      'ph_anthurium',
-      'ph_calathea',
-      'ph_fern',
-      'ph_sorrel_shrub',
-      'ph_wild_shrub',
-      'ph_ground_weed',
-      'ph_moss_patch',
-      'ph_flower_yellow',
-      'ph_flower_orange',
-      'ph_dandelion',
-      'ph_moss_stump',
-      'ph_dry_branches',
-      'ph_dead_trunk',
-      'ph_boulder_mossy',
-      'ph_rock_layered',
-      'ph_cliff_face',
-      'sakura_tree',
-      'bamboo_grove',
-      'mountain_cedar',
-      // V11 Activity-Faithful PBR Buildings, Construction Scaffold & Biome Flora (12)
-      'house_town_center',
-      'house_lumber',
-      'house_quarry',
-      'house_herbalist',
-      'house_fisher',
-      'house_guard',
-      'house_scaffold',
-      'cactus_saguaro',
-      'desert_palm',
-      'desert_rock',
-      'snow_pine',
-      'seashell_cluster',
-      // V13 CC0 Poly Haven Photogrammetry Pack (12) & Bespoke Blender Trees (2)
-      'ph_quiver_tree',
-      'ph_desert_boulder',
-      'ph_desert_succulent',
-      'ph_desert_bush',
-      'ph_lambis_shell',
-      'ph_beach_stones',
-      'ph_coast_rocks',
-      'ph_beach_grass',
-      'ph_root_cluster',
-      'ph_periwinkle',
-      'ph_flowering_shrub',
-      'ph_stump_alt',
-      'jacaranda_tree',
-      'alpine_pine_sapling',
-    ];
+    const assetNames = IS_NAMAQUALAND
+      ? [
+          // Drive-imported Namaqualand photogrammetry hero boulder!
+          'namaqualand_boulder_drive',
+          // Shared crafting, camp, ruins & buildings
+          'stone_cairn',
+          'campfire_ring',
+          'bench_log',
+          'wooden_signpost',
+          'crystal_node',
+          'craft_crate',
+          'craft_lantern_post',
+          'craft_fence',
+          'craft_well',
+          'craft_workbench',
+          'house_cabin',
+          'house_stone',
+          'house_villa',
+          'house_town_center',
+          'house_lumber',
+          'house_quarry',
+          'house_herbalist',
+          'house_fisher',
+          'house_guard',
+          'house_scaffold',
+          'tribe_totem',
+          // Namaqualand CC0 & desert-bloom flora/rocks
+          'ph_quiver_tree',
+          'ph_dead_trunk',
+          'ph_desert_boulder',
+          'ph_desert_succulent',
+          'ph_desert_bush',
+          'ph_flower_orange',
+          'ph_flower_yellow',
+          'ph_dandelion',
+          'ph_dry_branches',
+          'ph_rock_layered',
+          'ph_cliff_face',
+          'ph_beach_stones',
+          'cactus_saguaro',
+          'desert_palm',
+          'desert_rock',
+          'cliff_rock',
+          'berry_bush',
+          'grass_clump_1',
+          'grass_clump_2',
+        ]
+      : [
+          // Core trees & V1 props (12)
+          'oak_lod0',
+          'oak_lod1',
+          'pine',
+          'birch',
+          'bush',
+          'boulder_1',
+          'boulder_2',
+          'stump',
+          'fallen_log',
+          'fern',
+          'mushroom_cluster',
+          'stone_cairn',
+          // Upgraded V2 bridge + 17 V2 Blender nature/story assets (18)
+          'wood_bridge',
+          'grass_clump_1',
+          'grass_clump_2',
+          'willow',
+          'autumn_maple',
+          'cypress',
+          'berry_bush',
+          'reeds',
+          'flower_patch_1',
+          'flower_patch_2',
+          'water_lily_flower',
+          'cliff_rock',
+          'river_pebbles',
+          'shelf_mushrooms',
+          'wooden_signpost',
+          'ancient_arch',
+          'bench_log',
+          'campfire_ring',
+          // V3 Crafting, Harvesting & Houses (9 -> total 39!)
+          'crystal_node',
+          'craft_crate',
+          'craft_lantern_post',
+          'craft_fence',
+          'craft_well',
+          'craft_workbench',
+          'house_cabin',
+          'house_stone',
+          'house_villa',
+          // V5 Tribe HQ / Guard Post
+          'tribe_totem',
+          // V6 Ancient Jungle Transformation (7)
+          'ancient_jungle_tree',
+          'jungle_palm',
+          'temple_ruin',
+          'rope_bridge',
+          'hanging_vines',
+          'glow_mushroom',
+          'exposed_roots',
+          // V7 Poly Haven CC0 Photogrammetry Nature Pack (16) + Bespoke Trees/Flora (3)
+          'ph_anthurium',
+          'ph_calathea',
+          'ph_fern',
+          'ph_sorrel_shrub',
+          'ph_wild_shrub',
+          'ph_ground_weed',
+          'ph_moss_patch',
+          'ph_flower_yellow',
+          'ph_flower_orange',
+          'ph_dandelion',
+          'ph_moss_stump',
+          'ph_dry_branches',
+          'ph_dead_trunk',
+          'ph_boulder_mossy',
+          'ph_rock_layered',
+          'ph_cliff_face',
+          'sakura_tree',
+          'bamboo_grove',
+          'mountain_cedar',
+          // V11 Activity-Faithful PBR Buildings, Construction Scaffold & Biome Flora (12)
+          'house_town_center',
+          'house_lumber',
+          'house_quarry',
+          'house_herbalist',
+          'house_fisher',
+          'house_guard',
+          'house_scaffold',
+          'cactus_saguaro',
+          'desert_palm',
+          'desert_rock',
+          'snow_pine',
+          'seashell_cluster',
+          // V13 CC0 Poly Haven Photogrammetry Pack (12) & Bespoke Blender Trees (2)
+          'ph_quiver_tree',
+          'ph_desert_boulder',
+          'ph_desert_succulent',
+          'ph_desert_bush',
+          'ph_lambis_shell',
+          'ph_beach_stones',
+          'ph_coast_rocks',
+          'ph_beach_grass',
+          'ph_root_cluster',
+          'ph_periwinkle',
+          'ph_flowering_shrub',
+          'ph_stump_alt',
+          'jacaranda_tree',
+          'alpine_pine_sapling',
+        ];
 
     const loaded = this.modelLibrary;
     loaded.clear();
@@ -422,6 +470,7 @@ export class WorldAssets {
             name === 'ph_rock_layered' ||
             name === 'ph_cliff_face' ||
             name === 'ph_desert_boulder' ||
+            name === 'namaqualand_boulder_drive' ||
             name === 'ph_beach_stones' ||
             name === 'ph_coast_rocks' ||
             mName.includes('rock') ||
@@ -607,8 +656,12 @@ export class WorldAssets {
       loaded.set(name, parts);
     }
 
-    onProgress(74, 'Sculpture des forêts, saules, falaises et ruines…');
-    const rng = seededRng(20261226);
+    onProgress(74, IS_NAMAQUALAND ? 'Sculpture des koppies de Namaqualand…' : 'Sculpture des forêts, saules, falaises et ruines…');
+    const rng = seededRng(IS_NAMAQUALAND ? 20261229 : 20261226);
+    if (IS_NAMAQUALAND) {
+      this.populateNamaqualand(loaded, quality, rng, onProgress);
+      return;
+    }
     const dummy = new THREE.Object3D();
 
     const isClear = (x: number, z: number, minDistPoi = 8.2): boolean => {
@@ -2169,6 +2222,365 @@ export class WorldAssets {
         this.scaledScatterMeshes.push({ mesh: im, maxCount: mats.length, tier });
       }
     }
+  }
+
+  /**
+   * Dedicated separate-session Namaqualand world showcase built around the user's Google Drive
+   * `namaqualand_boulder_02_1k.blend` -> `namaqualand_boulder_drive.glb` monoliths, quiver trees,
+   * Gazania/Empodium spring bloom carpets, crystalline succulents, rooibos shrubs & oasis rock-pool.
+   */
+  private populateNamaqualand(
+    loaded: Map<string, MeshPart[]>,
+    _quality: QualityPreset,
+    rng: () => number,
+    onProgress: (pct: number, label: string) => void
+  ): void {
+    const dummy = new THREE.Object3D();
+    const buckets = new Map<string, THREE.Matrix4[]>();
+    const aoSpots: [number, number, number][] = [];
+
+    const addM = (
+      key: string,
+      x: number,
+      z: number,
+      scale: number,
+      ry: number,
+      yOff = -0.14,
+      tilt = 0.05,
+      colR = 0,
+      harvestRes?: ResourceId,
+      harvestQty = 2,
+      aoR = 0
+    ) => {
+      const y = getTerrainHeight(x, z);
+      dummy.position.set(x, y + yOff, z);
+      dummy.rotation.set((rng() - 0.5) * tilt, ry, (rng() - 0.5) * tilt);
+      dummy.scale.setScalar(scale);
+      dummy.updateMatrix();
+      let list = buckets.get(key);
+      if (!list) {
+        list = [];
+        buckets.set(key, list);
+      }
+      list.push(dummy.matrix.clone());
+      if (colR > 0) this.colliders.push({ x, z, r: colR * scale });
+      if (aoR > 0) aoSpots.push([x, z, aoR * scale]);
+      if (harvestRes) {
+        this.harvestNodes.push({
+          id: `nmq_${key}_${list.length}`,
+          resource: harvestRes,
+          x,
+          y,
+          z,
+          baseQty: harvestQty,
+          cooldownUntil: 0,
+        });
+      }
+    };
+
+    const placeStatic = (key: string, x: number, z: number, ry: number, scale: number, yOff = -0.16, cast = true) => {
+      const parts = loaded.get(key);
+      if (!parts) return 0;
+      const g = new THREE.Group();
+      const y = getTerrainHeight(x, z);
+      g.position.set(x, y + yOff, z);
+      g.rotation.y = ry;
+      g.scale.setScalar(scale);
+      for (const p of parts) {
+        const mesh = new THREE.Mesh(p.geometry, p.material);
+        mesh.castShadow = cast && !p.isFoliage;
+        mesh.receiveShadow = true;
+        g.add(mesh);
+      }
+      this.group.add(g);
+      return y;
+    };
+
+    // 1. Inviting Namaqualand camp + signposts right near spawn (0, 32)
+    const campY = placeStatic('campfire_ring', 13, 24, 0.4, 1.12, -0.06, false);
+    this.campfirePos.set(13, campY, 24);
+    placeStatic('bench_log', 9.8, 22.8, 1.15, 1.05, -0.06, true);
+    placeStatic('bench_log', 16.0, 25.4, -2.0, 1.05, -0.06, true);
+    for (const [sx, sz, ry] of [
+      [-5.2, 24.5, -0.35],
+      [6.4, 21.5, 0.95],
+      [-28.0, 36.5, 1.8],
+      [66.0, 26.0, 1.35],
+    ] as [number, number, number][]) {
+      placeStatic('wooden_signpost', sx, sz, ry, 1.05, -0.10, true);
+      this.colliders.push({ x: sx, z: sz, r: 0.35 });
+    }
+
+    // 2. Hero Google Drive Namaqualand granite monoliths framing the spawn vista straight ahead!
+    const heroMonoliths: [number, number, number, number, number][] = [
+      [-10.5, 13.5, 0.42, 3.3, -0.68],
+      [11.8, 10.2, 2.35, 3.8, -0.82],
+      [-22.0, -16.0, 0.85, 5.2, -1.15], // Monumental Drive landmark POI!
+      [-14.5, -18.5, 3.10, 3.6, -0.78],
+      [-28.8, -11.5, 1.92, 3.2, -0.70],
+      [18.5, -14.0, 1.15, 4.4, -0.96],
+      [-4.2, -26.5, 2.72, 3.1, -0.66],
+      [34.0, 22.0, 0.25, 3.4, -0.72],
+      [-34.0, 28.0, 1.65, 3.6, -0.78],
+    ];
+    for (const [bx, bz, ry, sc, yOff] of heroMonoliths) {
+      addM('namaqualand_boulder_drive', bx, bz, sc, ry, yOff, 0.04, 1.02, 'stone', 3, 1.35);
+      // Skirt foreground monoliths with iconic spring Gazanias, Empodium & iceplants!
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2 + rng() * 0.4;
+        const r = 1.6 * sc + rng() * 1.4;
+        const fx = bx + Math.cos(a) * r;
+        const fz = bz + Math.sin(a) * r;
+        const pick = k % 3 === 0 ? 'ph_desert_succulent' : k % 2 === 0 ? 'ph_flower_orange' : 'ph_flower_yellow';
+        addM(pick, fx, fz, 1.0 + rng() * 0.65, rng() * Math.PI * 2, -0.05, 0.06);
+      }
+    }
+
+    // Glowing mineral crystal cluster tucked beside the hero Drive monolith
+    const cryParts = loaded.get('crystal_node');
+    if (cryParts) {
+      for (const [cx, cz, sc] of [
+        [-6.8, 17.5, 1.12],
+        [-18.0, -11.5, 1.32],
+      ] as [number, number, number][]) {
+        const cy = placeStatic('crystal_node', cx, cz, rng() * 6, sc, -0.10, true);
+        const cl = new THREE.PointLight(0x28c8ff, 1.9, 8.5, 1.8);
+        cl.position.set(cx, cy + 1.0, cz);
+        this.group.add(cl);
+        this.heroCryLights.push(cl);
+        this.harvestNodes.push({ id: `nmq_cry_${cx}`, resource: 'crystal', x: cx, y: cy, z: cz, baseQty: 2, cooldownUntil: 0 });
+      }
+    }
+
+    // 3. Silhouette Quiver trees framing spawn, monoliths & Quiver Ridge!
+    const heroQuivers: [number, number, number, number][] = [
+      [-15.5, 22.0, 1.18, 0.6],
+      [17.2, 19.5, 1.24, 2.2],
+      [-7.2, 4.8, 1.06, 1.3],
+      [8.6, 1.5, 1.14, 2.8],
+      [-18.5, -2.5, 1.32, 0.9],
+      [22.5, -6.0, 1.26, 3.1],
+      [-28.0, 12.0, 1.12, 1.7],
+      [30.0, 8.0, 1.22, 0.4],
+    ];
+    for (const [qx, qz, sc, ry] of heroQuivers) {
+      addM('ph_quiver_tree', qx, qz, sc, ry, -0.22, 0.05, 0.52, 'wood', 3, 1.6);
+    }
+
+    // 4. Stratified dramatic horizon cliff walls framing the reserve
+    const cliffs: [number, number, number, number][] = [
+      [-148, -148, 0.6, 2.2],
+      [-118, -158, 1.9, 1.9],
+      [-172, -118, 2.5, 2.0],
+      [24, -242, 0.3, 2.4],
+      [-18, -238, 1.4, 2.1],
+      [68, -234, 2.7, 2.0],
+      [154, -92, 1.1, 1.95],
+      [225, 38, 2.2, 2.1],
+      [212, 82, 0.8, 1.85],
+    ];
+    for (const [cx, cz, ry, sc] of cliffs) {
+      placeStatic('cliff_rock', cx, cz, ry, sc, -4.4, true);
+      this.colliders.push({ x: cx, z: cz, r: 3.6 * sc });
+    }
+
+    // 5. Oasis rock-pool palms, boulders & shore pebbles at (185, 42)
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + rng() * 0.25;
+      const r = OASIS_CENTER.radius + 4.5 + rng() * 14;
+      const px = OASIS_CENTER.x + Math.cos(a) * r;
+      const pz = OASIS_CENTER.z + Math.sin(a) * r;
+      if (i % 2 === 0) addM('desert_palm', px, pz, 1.05 + rng() * 0.48, rng() * 6.28, -0.22, 0.05, 0.46, 'wood', 3, 1.8);
+      else addM('namaqualand_boulder_drive', px, pz, 1.4 + rng() * 1.9, rng() * 6.28, -0.45, 0.06, 0.95, 'stone', 2, 1.1);
+    }
+    for (let i = 0; i < 42; i++) {
+      const a = rng() * Math.PI * 2;
+      const r = OASIS_CENTER.radius - 2.0 + rng() * 11;
+      const sx = OASIS_CENTER.x + Math.cos(a) * r;
+      const sz = OASIS_CENTER.z + Math.sin(a) * r;
+      addM('ph_beach_stones', sx, sz, 0.85 + rng() * 0.65, rng() * 6.28, -0.06, 0.08);
+    }
+
+    // 6. Stone Cairns marking each Namaqualand POI
+    const cairnParts = loaded.get('stone_cairn');
+    if (cairnParts) {
+      for (const poi of POINTS_OF_INTEREST) {
+        if (poi.id === 'spawn_clearing' || poi.id === 'namaqua_monoliths') continue;
+        const cg = new THREE.Group();
+        const cy = getTerrainHeight(poi.x, poi.z);
+        cg.position.set(poi.x, cy - 0.08, poi.z);
+        cg.rotation.y = rng() * Math.PI * 2;
+        for (const p of cairnParts) {
+          const mesh = new THREE.Mesh(p.geometry, p.material);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          if (p.material.emissiveIntensity > 0 || p.material.name.toLowerCase().includes('glow')) {
+            this.cairnGems.push(mesh);
+          }
+          cg.add(mesh);
+        }
+        this.group.add(cg);
+      }
+    }
+
+    onProgress(86, 'Semis des fleurs de Namaqualand et kokerbooms…');
+
+    // 7. Massive scattered Drive monolith outcrops, Quiver trees, succulents, rooibos, saguaros & dry branches!
+    for (let i = 0; i < 145; i++) {
+      const a = rng() * Math.PI * 2;
+      const r = 34 + Math.pow(rng(), 0.72) * 340;
+      const x = Math.cos(a) * r;
+      const z = 20 + Math.sin(a) * r;
+      if (getPathFactor(x, z) > 0.25 || getWaterSurfaceHeight(x, z) !== null) continue;
+      if (Math.hypot(x - 13, z - 24) < 9 || Math.hypot(x, z - 32) < 16) continue;
+      const sc = 1.6 + rng() * 2.8;
+      addM('namaqualand_boulder_drive', x, z, sc, rng() * 6.28, -0.22 * sc, 0.08, 0.96, i % 3 === 0 ? 'stone' : i % 3 === 1 ? 'flint' : undefined, 2, 1.15);
+      // Natural cluster of succulent & wildflower around monolith feet
+      for (let k = 0; k < 2; k++) {
+        const ha = rng() * 6.28;
+        const hr = 1.3 * sc + rng() * 1.4;
+        addM(k === 0 ? 'ph_desert_succulent' : 'ph_desert_bush', x + Math.cos(ha) * hr, z + Math.sin(ha) * hr, 0.85 + rng() * 0.55, rng() * 6.28, -0.05, 0.08);
+      }
+    }
+
+    for (let i = 0; i < 120; i++) {
+      const isRidge = i < 42;
+      const x = isRidge ? 116 + (rng() - 0.5) * 140 : (rng() - 0.5) * 660;
+      const z = isRidge ? -54 + (rng() - 0.5) * 140 : (rng() - 0.5) * 660;
+      if (getPathFactor(x, z) > 0.25 || getWaterSurfaceHeight(x, z) !== null) continue;
+      if (Math.hypot(x, z - 32) < 18) continue;
+      const sc = 0.92 + rng() * 0.62;
+      addM('ph_quiver_tree', x, z, sc, rng() * 6.28, -0.22, 0.06, 0.52, i % 3 === 0 ? 'wood' : undefined, 3, 1.5);
+    }
+
+    for (let i = 0; i < 75; i++) {
+      const x = (rng() - 0.5) * 620;
+      const z = (rng() - 0.5) * 620;
+      if (getPathFactor(x, z) > 0.28 || getWaterSurfaceHeight(x, z) !== null || Math.hypot(x, z - 32) < 18) continue;
+      const rPick = rng();
+      if (rPick < 0.35) addM('ph_dead_trunk', x, z, 0.85 + rng() * 0.55, rng() * 6.28, -0.14, 0.08, 0.45, 'wood', 2, 0.9);
+      else if (rPick < 0.65) addM('cactus_saguaro', x, z, 0.95 + rng() * 0.55, rng() * 6.28, -0.15, 0.04, 0.45, 'plant', 2, 0.7);
+      else addM('ph_rock_layered', x, z, 1.1 + rng() * 1.4, rng() * 6.28, -0.35, 0.08, 0.95, 'stone', 2, 1.0);
+    }
+
+    for (let i = 0; i < 180; i++) {
+      const x = (rng() - 0.5) * 540;
+      const z = (rng() - 0.5) * 540;
+      if (getPathFactor(x, z) > 0.3 || getWaterSurfaceHeight(x, z) !== null || Math.hypot(x, z - 32) < 11) continue;
+      const pick = rng() < 0.42 ? 'ph_desert_bush' : rng() < 0.78 ? 'ph_desert_succulent' : 'ph_dry_branches';
+      addM(pick, x, z, 0.85 + rng() * 0.8, rng() * 6.28, -0.05, 0.08, 0, i % 7 === 0 ? 'plant' : undefined, 2);
+    }
+
+    // Harvestable berry bushes near camp/oasis for early food!
+    for (let i = 0; i < 28; i++) {
+      const a = rng() * 6.28;
+      const r = 10 + rng() * 88;
+      const bx = Math.cos(a) * r;
+      const bz = 28 + Math.sin(a) * r;
+      if (getPathFactor(bx, bz) > 0.25 || getWaterSurfaceHeight(bx, bz) !== null) continue;
+      addM('berry_bush', bx, bz, 0.95 + rng() * 0.35, rng() * 6.28, -0.04, 0.05, 0.35, 'berry', 2);
+    }
+
+    // 8. Signature Namaqualand Spring Wildflower Carpets (Gazania orange + Empodium yellow + Dandelions!)
+    onProgress(94, 'Floraison de printemps (gazanias & empodium)…');
+    for (let i = 0; i < 95; i++) {
+      // Lush foreground wildflower meadow framing the golden trail!
+      const a = rng() * Math.PI * 2;
+      const r = 4.2 + Math.pow(rng(), 0.78) * 34;
+      const fx = Math.cos(a) * r;
+      const fz = 22 + Math.sin(a) * r;
+      if (getPathFactor(fx, fz) > 0.55) continue;
+      const pick = i % 5 === 0 ? 'ph_dandelion' : i % 2 === 0 ? 'ph_flower_orange' : 'ph_flower_yellow';
+      addM(pick, fx, fz, 1.15 + rng() * 0.85, rng() * 6.28, -0.04, 0.06);
+    }
+    for (let i = 0; i < 620; i++) {
+      // Broad blooming valleys (-118, 62) & (62, 145) plus plateau drifts
+      let fx: number, fz: number;
+      if (i < 240) {
+        fx = -118 + (rng() - 0.5) * 165;
+        fz = 62 + (rng() - 0.5) * 165;
+      } else if (i < 420) {
+        fx = 62 + (rng() - 0.5) * 155;
+        fz = 145 + (rng() - 0.5) * 145;
+      } else {
+        fx = (rng() - 0.5) * 440;
+        fz = (rng() - 0.5) * 440;
+      }
+      if (getPathFactor(fx, fz) > 0.35 || getWaterSurfaceHeight(fx, fz) !== null) continue;
+      const pick = rng() < 0.48 ? 'ph_flower_orange' : rng() < 0.84 ? 'ph_flower_yellow' : 'ph_dandelion';
+      addM(pick, fx, fz, 1.05 + rng() * 0.95, rng() * 6.28, -0.04, 0.06);
+    }
+
+    // 9. One-draw-call Contact AO discs grounding every monolith, boulder & quiver tree!
+    if (aoSpots.length > 0) {
+      const aoCanvas = document.createElement('canvas');
+      aoCanvas.width = 64;
+      aoCanvas.height = 64;
+      const ctx = aoCanvas.getContext('2d')!;
+      const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 31);
+      g.addColorStop(0, 'rgba(34, 18, 10, 0.42)');
+      g.addColorStop(0.55, 'rgba(34, 18, 10, 0.18)');
+      g.addColorStop(1, 'rgba(34, 18, 10, 0.0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 64, 64);
+      const aoTex = new THREE.CanvasTexture(aoCanvas);
+      aoTex.needsUpdate = true;
+      const aoGeo = new THREE.PlaneGeometry(2, 2);
+      aoGeo.rotateX(-Math.PI / 2);
+      const aoMat = new THREE.MeshBasicMaterial({
+        map: aoTex,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      });
+      const aoIM = new THREE.InstancedMesh(aoGeo, aoMat, aoSpots.length);
+      aoIM.name = 'Props_ContactAO';
+      aoIM.renderOrder = 2;
+      const up = new THREE.Vector3(0, 1, 0);
+      const norm = new THREE.Vector3();
+      const quat = new THREE.Quaternion();
+      for (let i = 0; i < aoSpots.length; i++) {
+        const [ax, az, ar] = aoSpots[i];
+        const ay = getTerrainHeight(ax, az);
+        const [nx, ny, nz] = getTerrainNormal(ax, az);
+        norm.set(nx, ny, nz).normalize();
+        quat.setFromUnitVectors(up, norm);
+        dummy.position.set(ax, ay + 0.06, az);
+        dummy.quaternion.copy(quat);
+        dummy.scale.set(ar, 1, ar);
+        dummy.updateMatrix();
+        aoIM.setMatrixAt(i, dummy.matrix);
+      }
+      aoIM.instanceMatrix.needsUpdate = true;
+      aoIM.computeBoundingSphere();
+      this.group.add(aoIM);
+    }
+
+    // 10. Flush all Namaqualand InstancedMeshes with Eco+ scaling tiers!
+    const castKeys = new Set(['namaqualand_boulder_drive', 'ph_quiver_tree', 'ph_dead_trunk', 'ph_rock_layered', 'desert_palm', 'cactus_saguaro']);
+    const microKeys = new Set(['ph_beach_stones', 'ph_dandelion']);
+    const decorKeys = new Set(['ph_desert_succulent', 'ph_desert_bush', 'ph_dry_branches', 'ph_flower_orange', 'ph_flower_yellow']);
+    for (const [key, mats] of buckets.entries()) {
+      if (mats.length === 0) continue;
+      const parts = loaded.get(key);
+      if (!parts) continue;
+      const cast = castKeys.has(key);
+      const tier: 'decor' | 'micro' | 'tree' = microKeys.has(key) ? 'micro' : decorKeys.has(key) ? 'decor' : 'tree';
+      for (const p of parts) {
+        const im = new THREE.InstancedMesh(p.geometry, p.material, mats.length);
+        for (let i = 0; i < mats.length; i++) im.setMatrixAt(i, mats[i]);
+        im.instanceMatrix.needsUpdate = true;
+        im.castShadow = cast && !p.isFoliage;
+        im.receiveShadow = true;
+        im.computeBoundingSphere();
+        this.group.add(im);
+        this.scaledScatterMeshes.push({ mesh: im, maxCount: mats.length, tier });
+      }
+    }
+
+    onProgress(100, 'Réserve de Namaqualand prête !');
   }
 
   private buildGrassAndFlowers(loaded: Map<string, MeshPart[]>, quality: QualityPreset, rng: () => number): void {

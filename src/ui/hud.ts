@@ -1,4 +1,4 @@
-import { POINTS_OF_INTEREST } from '../world/terrainMath';
+import { ACTIVE_WORLD_ID, IS_NAMAQUALAND, POINTS_OF_INTEREST } from '../world/terrainMath';
 import {
   CAMERA_PRESETS,
   QUALITY_PRESETS,
@@ -184,10 +184,16 @@ export class GameHUD {
         <!-- Phase 1: Loading bar (fades out once 100% loaded) -->
         <div class="brand-card loading-panel" id="loading-panel">
           <img class="brand-icon" src="./icons/outa_portrait.png" alt="Le Voyage d'Outa" />
-          <h1 class="brand-title">Le Voyage d'Outa</h1>
-          <p class="brand-sub">Monde 1,6 km² · Désert, Plages, Îles, Neige · 29 lieux</p>
+          <h1 class="brand-title">${IS_NAMAQUALAND ? 'Le Voyage d’Outa — Namaqualand' : "Le Voyage d'Outa"}</h1>
+          <p class="brand-sub">${
+            IS_NAMAQUALAND
+              ? 'Session séparée · Plateau granitique · Fleurs de printemps · Drive Assets'
+              : 'Monde 1,6 km² · Désert, Plages, Îles, Neige · 29 lieux'
+          }</p>
           <div class="progress-wrap"><div class="progress-bar" id="progress-bar"></div></div>
-          <div class="progress-label" id="progress-label">Préparation du monde…</div>
+          <div class="progress-label" id="progress-label">${
+            IS_NAMAQUALAND ? 'Préparation de Namaqualand…' : 'Préparation du monde…'
+          }</div>
         </div>
 
         <!-- Phase 2: Atmospheric live-3D Start Menu -->
@@ -195,13 +201,30 @@ export class GameHUD {
           <div class="start-hero">
             <img class="start-emblem" src="./icons/outa_portrait.png" alt="Outa" />
             <div class="start-titles">
-              <div class="start-kicker">Aventure · Nature · Artisanat · Tribus</div>
-              <h1 class="start-title">Le Voyage d’Outa</h1>
-              <div class="start-meta">1,6 km² · 4 biomes · 29 lieux · 110 modèles 3D (Blender + CC0)</div>
+              <div class="start-kicker">${
+                IS_NAMAQUALAND
+                  ? 'Session séparée · Koppies · Kokerbooms · Oasis'
+                  : 'Aventure · Nature · Artisanat · Tribus'
+              }</div>
+              <h1 class="start-title">${IS_NAMAQUALAND ? 'Namaqualand' : 'Le Voyage d’Outa'}</h1>
+              <div class="start-meta">${
+                IS_NAMAQUALAND
+                  ? 'Plateau granitique (Drive Blender + CC0) · 8 lieux · Fleurs de printemps'
+                  : '1,6 km² · 4 biomes · 29 lieux · 110 modèles 3D (Blender + CC0)'
+              }</div>
             </div>
           </div>
 
           <div class="start-panel">
+            <div class="world-switch-row" role="tablist" aria-label="Choisir le monde">
+              <span class="world-switch-label">Session</span>
+              <button type="button" class="world-pill-btn${ACTIVE_WORLD_ID === 'outa' ? ' active' : ''}" data-world-switch="outa">
+                🌲 Île d’Outa
+              </button>
+              <button type="button" class="world-pill-btn namaqualand${ACTIVE_WORLD_ID === 'namaqualand' ? ' active' : ''}" data-world-switch="namaqualand">
+                🏜️ Namaqualand
+              </button>
+            </div>
             <div class="start-cta-row">
               <button type="button" class="start-btn primary" id="enter-btn">
                 <span>▶ Continuer</span>
@@ -632,6 +655,18 @@ export class GameHUD {
       this.haptic(14);
       this.hideStartMenu();
       this.cb.onNewGame(this.selectedEnemyCount);
+    });
+    this.root.querySelectorAll('[data-world-switch]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = (btn as HTMLElement).dataset.worldSwitch;
+        if (!target || target === ACTIVE_WORLD_ID) return;
+        this.haptic(12);
+        const url = new URL(location.href);
+        url.searchParams.delete('slot');
+        if (target === 'namaqualand') url.searchParams.set('world', 'namaqualand');
+        else url.searchParams.delete('world');
+        location.href = url.toString();
+      });
     });
     this.root.querySelector('#menu-btn-mii')!.addEventListener('click', () => {
       this.haptic(8);
@@ -1084,7 +1119,9 @@ export class GameHUD {
       this.newGameBtn.style.display = 'flex';
     } else {
       this.enterBtn.querySelector('span')!.textContent = '▶ Jouer';
-      this.continueSubEl.textContent = 'Explorer la vallée d’Outa';
+      this.continueSubEl.textContent = IS_NAMAQUALAND
+        ? 'Explorer le plateau de Namaqualand'
+        : 'Explorer la vallée d’Outa';
       this.newGameBtn.style.display = 'none';
     }
   }
@@ -1101,10 +1138,12 @@ export class GameHUD {
       const card = document.createElement('div');
       card.className = `slot-card${s.id === activeSlotId ? ' active' : ''}`;
       const badge = s.heroMode === 'mii' ? 'Mii' : 'Outa';
+      const wId = s.worldId ?? 'outa';
+      const wLabel = wId === 'namaqualand' ? 'Namaqualand' : 'Île d’Outa';
       const dateStr = formatSaveDate(s.updatedAt);
       card.innerHTML = `
         <div class="slot-info">
-          <strong>${s.heroName.replace(/</g, '&lt;')} <span class="slot-badge ${s.heroMode}">${badge}</span></strong>
+          <strong>${s.heroName.replace(/</g, '&lt;')} <span class="slot-badge ${s.heroMode}">${badge}</span><span class="slot-world-tag ${wId}">${wLabel}</span></strong>
           <small>Nv.${s.level} · ${s.buildingsCount} bât. · ${s.blocksCount} ${s.blocksCount > 1 ? 'blocs' : 'bloc'} · ${dateStr}</small>
         </div>
         <div class="slot-btns">

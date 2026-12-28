@@ -1,6 +1,14 @@
 import { fbm2D, ridged2D, smoothstep, clamp, lerp } from '../core/noise';
 import type { BiomeId, BridgeZone, PointOfInterest } from '../core/types';
 
+export type WorldId = 'outa' | 'namaqualand';
+
+export const ACTIVE_WORLD_ID: WorldId =
+  typeof location !== 'undefined' && new URLSearchParams(location.search).get('world') === 'namaqualand'
+    ? 'namaqualand'
+    : 'outa';
+export const IS_NAMAQUALAND = ACTIVE_WORLD_ID === 'namaqualand';
+
 export const WORLD_SIZE = 1600;
 export const WORLD_HALF = WORLD_SIZE / 2;
 export const CHUNK_SIZE = 160;
@@ -10,7 +18,7 @@ export const CHUNKS_PER_SIDE = WORLD_SIZE / CHUNK_SIZE; // 10x10 = 100 chunks
 export const WATER_Y_UPPER = 26.0;
 export const WATER_Y_MID = 11.5;
 export const WATER_Y_LOW = 2.5;
-export const WATER_Y_OASIS = 6.2;
+export const WATER_Y_OASIS = IS_NAMAQUALAND ? 9.0 : 6.2;
 export const WATER_Y_OCEAN = 0.0;
 
 export interface IslandSpec {
@@ -22,13 +30,15 @@ export interface IslandSpec {
   height: number;
 }
 
-export const ISLANDS: IslandSpec[] = [
+const OUTA_ISLANDS: IslandSpec[] = [
   { id: 'palm_island', name: 'Île aux Palmiers', x: 155, z: 520, radius: 72, height: 9.8 },
   { id: 'coral_island', name: 'Île du Corail', x: -525, z: 195, radius: 66, height: 8.4 },
   { id: 'treasure_island', name: 'Île du Trésor', x: -245, z: 555, radius: 82, height: 12.6 },
 ];
 
-export const OASIS_CENTER = { x: 445, z: 25, radius: 34 };
+export const ISLANDS: IslandSpec[] = IS_NAMAQUALAND ? [] : OUTA_ISLANDS;
+
+export const OASIS_CENTER = IS_NAMAQUALAND ? { x: 185, z: 42, radius: 38 } : { x: 445, z: 25, radius: 34 };
 
 export interface RiverSegmentPoint {
   x: number;
@@ -79,7 +89,7 @@ export interface WaterfallSpec {
   width: number;
 }
 
-export const WATERFALLS: WaterfallSpec[] = [
+const OUTA_WATERFALLS: WaterfallSpec[] = [
   {
     id: 'grand_cascade',
     topX: -45,
@@ -102,8 +112,10 @@ export const WATERFALLS: WaterfallSpec[] = [
   },
 ];
 
+export const WATERFALLS: WaterfallSpec[] = IS_NAMAQUALAND ? [] : OUTA_WATERFALLS;
+
 // Two charming arched timber bridges crossing the mid & low rivers!
-export const BRIDGES: BridgeZone[] = [
+const OUTA_BRIDGES: BridgeZone[] = [
   {
     x: 18,
     z: -84,
@@ -124,7 +136,84 @@ export const BRIDGES: BridgeZone[] = [
   },
 ];
 
-export const POINTS_OF_INTEREST: PointOfInterest[] = [
+export const BRIDGES: BridgeZone[] = IS_NAMAQUALAND ? [] : OUTA_BRIDGES;
+
+const NAMAQUALAND_POIS: PointOfInterest[] = [
+  {
+    id: 'spawn_clearing',
+    name: 'Le Plateau de Namaqualand',
+    subtitle: 'Koppies granitiques et tapis de fleurs printanières',
+    x: 0,
+    z: 32,
+    radius: 18,
+    category: 'desert',
+  },
+  {
+    id: 'namaqua_monoliths',
+    name: 'Les Monolithes du Drive',
+    subtitle: 'Blocs granitiques issus de votre dossier Google Drive',
+    x: -22,
+    z: -16,
+    radius: 20,
+    category: 'ruin',
+  },
+  {
+    id: 'gazania_valley',
+    name: 'La Vallée des Gazanias',
+    subtitle: 'Mer de fleurs orangées et jaunes balayées par la brise',
+    x: -118,
+    z: 62,
+    radius: 28,
+    category: 'meadow',
+  },
+  {
+    id: 'quiver_ridge',
+    name: 'La Crête des Kokerbooms',
+    subtitle: 'Forêt d’arbres carquois sculptés par le soleil',
+    x: 116,
+    z: -54,
+    radius: 26,
+    category: 'vista',
+  },
+  {
+    id: 'namaqua_oasis',
+    name: 'Le Point d’Eau des Koppies',
+    subtitle: 'Bassin minéral cristallin au pied des falaises rouges',
+    x: 185,
+    z: 42,
+    radius: 30,
+    category: 'water',
+  },
+  {
+    id: 'red_canyon',
+    name: 'Les Gorges Ocre',
+    subtitle: 'Parois stratifiées et falaises de granite doré',
+    x: -148,
+    z: -136,
+    radius: 26,
+    category: 'desert',
+  },
+  {
+    id: 'wildflower_meadow',
+    name: 'Les Jardins d’Éternelles',
+    subtitle: 'Prairies florales s’étendant vers l’horizon',
+    x: 62,
+    z: 145,
+    radius: 28,
+    category: 'meadow',
+  },
+  {
+    id: 'koppie_belvedere',
+    name: 'Le Belvédère du Plateau',
+    subtitle: 'Vue panoramique sur toute la réserve de Namaqualand',
+    x: 24,
+    z: -218,
+    radius: 26,
+    category: 'vista',
+  },
+];
+
+const OUTA_POIS: PointOfInterest[] = [
   {
     id: 'spawn_clearing',
     name: 'La Clairière du Départ',
@@ -388,6 +477,8 @@ export const POINTS_OF_INTEREST: PointOfInterest[] = [
   },
 ];
 
+export const POINTS_OF_INTEREST: PointOfInterest[] = IS_NAMAQUALAND ? NAMAQUALAND_POIS : OUTA_POIS;
+
 function distToPolyline(x: number, z: number, pts: RiverSegmentPoint[]) {
   let minD = 1e9;
   let width = 10;
@@ -414,6 +505,10 @@ function distToPolyline(x: number, z: number, pts: RiverSegmentPoint[]) {
 }
 
 export function getRiverInfo(x: number, z: number) {
+  if (IS_NAMAQUALAND) {
+    const far = { dist: 9999, width: 10, depth: 0, waterY: WATER_Y_OASIS };
+    return { upper: far, mid: far, low: far, lakeDist: 9999, closest: far, isInWater: () => false };
+  }
   const u = distToPolyline(x, z, UPPER_STREAM);
   const m = distToPolyline(x, z, MID_RIVER);
   const l = distToPolyline(x, z, LOW_RIVER);
@@ -442,6 +537,16 @@ export function getBiomeWeights(x: number, z: number): {
   snowW: number;
   oceanW: number;
 } {
+  if (IS_NAMAQUALAND) {
+    const bloomA = 1.0 - smoothstep(32, 118, Math.hypot(x + 118, z - 62));
+    const bloomB = 1.0 - smoothstep(28, 108, Math.hypot(x - 62, z - 145));
+    const bloomC = (1.0 - smoothstep(18, 65, Math.hypot(x, z - 18))) * 0.48;
+    const bloomPatch = clamp(Math.max(bloomA, bloomB, bloomC), 0, 0.72);
+    const oasisD = Math.hypot(x - OASIS_CENTER.x, z - OASIS_CENTER.z);
+    const oasisShore = 1.0 - smoothstep(OASIS_CENTER.radius * 0.78, OASIS_CENTER.radius * 1.48, oasisD);
+    const desertW = clamp(0.92 - bloomPatch * 0.72 - oasisShore * 0.35, 0.14, 0.96);
+    return { desertW, beachW: oasisShore * 0.65, snowW: 0, oceanW: 0 };
+  }
   // East: Desert dunes & oasis
   const desertEast = smoothstep(195, 295, x) * (1.0 - smoothstep(185, 285, z)) * smoothstep(-275, -175, z);
   // North: Snow Mountains
@@ -478,6 +583,49 @@ export function getBiomeWeights(x: number, z: number): {
  *  - South (z > 250) & West (x < -275): Beaches + Turquoise Ocean + 3 Tropical Islands!
  */
 export function getTerrainHeight(x: number, z: number): number {
+  if (IS_NAMAQUALAND) {
+    const macro = fbm2D(x * 0.0038 + 21.3, z * 0.0038 - 9.1, 4, 811);
+    const rolling = fbm2D(x * 0.011 + 4.4, z * 0.011 + 13.7, 3, 822);
+    const koppieRidge = ridged2D(x * 0.0062 - 2.1, z * 0.0062 + 1.5, 4, 833);
+
+    let h = 12.6 + (macro - 0.46) * 8.2 + (rolling - 0.5) * 3.4;
+    const koppieDist = Math.hypot(x * 0.9, z - 25);
+    const koppieMask = smoothstep(62, 240, koppieDist);
+    h += koppieMask * Math.pow(Math.max(0, koppieRidge - 0.25), 1.45) * 24.0;
+
+    // Flat scenic spawn clearing at (0, 32)
+    const spawnFlat = 1.0 - smoothstep(18, 52, Math.hypot(x, z - 32));
+    h = lerp(h, 12.2, spawnFlat * 0.88);
+
+    // Wildflower bowls
+    const v1 = 1.0 - smoothstep(26, 95, Math.hypot(x + 118, z - 62));
+    h = lerp(h, 11.4 + (rolling - 0.5) * 2.2, v1 * 0.7);
+    const v2 = 1.0 - smoothstep(24, 88, Math.hypot(x - 62, z - 145));
+    h = lerp(h, 11.8 + (rolling - 0.5) * 2.4, v2 * 0.65);
+
+    // Belvedere & Quiver ridge
+    const belv = 1.0 - smoothstep(28, 120, Math.hypot(x - 24, z + 218));
+    h = lerp(h, 24.5 + koppieRidge * 8.0, belv * 0.72);
+    const qRidge = 1.0 - smoothstep(24, 98, Math.hypot(x - 116, z + 54));
+    h = lerp(h, 17.5 + koppieRidge * 4.2, qRidge * 0.65);
+
+    // Rock-pool oasis basin at (185, 42)
+    const od = Math.hypot(x - OASIS_CENTER.x, z - OASIS_CENTER.z);
+    if (od < OASIS_CENTER.radius * 2.2) {
+      const basin = smoothstep(OASIS_CENTER.radius * 0.58, OASIS_CENTER.radius * 1.95, od);
+      const floor = WATER_Y_OASIS - 2.2 * (1.0 - smoothstep(0.0, OASIS_CENTER.radius * 0.92, od));
+      h = lerp(floor, Math.max(WATER_Y_OASIS + 1.4, h), basin);
+    }
+
+    // Outer terracotta reserve rim
+    const rim = smoothstep(560, 790, Math.max(Math.abs(x), Math.abs(z)));
+    h += rim * (26.0 + koppieRidge * 34.0 + macro * 10.0);
+
+    // Micro-undulation
+    h += (fbm2D(x * 0.042, z * 0.042, 2, 844) - 0.5) * 0.36 * (1.0 - spawnFlat * 0.8);
+    return h;
+  }
+
   const macro = fbm2D(x * 0.0042 + 12.1, z * 0.0042 - 4.7, 4, 101);
   const hills = fbm2D(x * 0.011 - 3.2, z * 0.011 + 8.5, 4, 202);
   const ridge = ridged2D(x * 0.0065, z * 0.0065, 3, 303);
@@ -610,6 +758,12 @@ export function getTerrainNormal(x: number, z: number): [number, number, number]
 }
 
 export function getWaterSurfaceHeight(x: number, z: number): number | null {
+  if (IS_NAMAQUALAND) {
+    if (Math.hypot(x - OASIS_CENTER.x, z - OASIS_CENTER.z) < OASIS_CENTER.radius * 1.06) {
+      return WATER_Y_OASIS;
+    }
+    return null;
+  }
   const info = getRiverInfo(x, z);
   if (z < -140 && z > -278 && info.upper.dist < info.upper.width * 1.15) {
     return WATER_Y_UPPER;
@@ -663,6 +817,13 @@ export function getBiome(x: number, z: number): BiomeId {
   const wY = getWaterSurfaceHeight(x, z);
   const { desertW, beachW, snowW } = getBiomeWeights(x, z);
 
+  if (IS_NAMAQUALAND) {
+    if (wY !== null && h < wY + 1.0) return 'bank';
+    if (h > 24.0) return 'highland';
+    if (desertW < 0.48) return 'meadow';
+    return 'desert';
+  }
+
   // Ocean & sandy coastal beaches
   if (wY === WATER_Y_OCEAN && h < WATER_Y_OCEAN - 0.15) return 'ocean';
   if (beachW > 0.35) return 'beach';
@@ -679,6 +840,36 @@ export function getBiome(x: number, z: number): BiomeId {
 
 /** Generate a soft sandy path factor [0..1] winding between key POIs */
 export function getPathFactor(x: number, z: number): number {
+  if (IS_NAMAQUALAND) {
+    const p1 = distToPolyline(x, z, [
+      { x: 0, z: 32, width: 2.8, depth: 0, waterY: 0 },
+      { x: -10, z: 8, width: 2.6, depth: 0, waterY: 0 },
+      { x: -22, z: -16, width: 2.6, depth: 0, waterY: 0 },
+      { x: -4, z: -85, width: 2.4, depth: 0, waterY: 0 },
+      { x: 24, z: -218, width: 2.5, depth: 0, waterY: 0 },
+    ]);
+    const p2 = distToPolyline(x, z, [
+      { x: 0, z: 32, width: 2.6, depth: 0, waterY: 0 },
+      { x: -55, z: 42, width: 2.5, depth: 0, waterY: 0 },
+      { x: -118, z: 62, width: 2.8, depth: 0, waterY: 0 },
+    ]);
+    const p3 = distToPolyline(x, z, [
+      { x: 0, z: 32, width: 2.6, depth: 0, waterY: 0 },
+      { x: 75, z: 30, width: 2.5, depth: 0, waterY: 0 },
+      { x: 145, z: 42, width: 2.6, depth: 0, waterY: 0 },
+    ]);
+    const p4 = distToPolyline(x, z, [
+      { x: 12, z: 12, width: 2.4, depth: 0, waterY: 0 },
+      { x: 64, z: -18, width: 2.4, depth: 0, waterY: 0 },
+      { x: 116, z: -54, width: 2.5, depth: 0, waterY: 0 },
+    ]);
+    return Math.max(
+      1.0 - smoothstep(1.3, 3.6, p1.dist),
+      1.0 - smoothstep(1.3, 3.4, p2.dist),
+      1.0 - smoothstep(1.3, 3.4, p3.dist),
+      1.0 - smoothstep(1.2, 3.2, p4.dist)
+    );
+  }
   const pathPts: RiverSegmentPoint[] = [
     { x: 0, z: 32, width: 2.8, depth: 0, waterY: 0 },
     { x: 8, z: -18, width: 2.6, depth: 0, waterY: 0 },

@@ -10,6 +10,7 @@ import {
   getBiomeWeights,
   getPathFactor,
   getWaterSurfaceHeight,
+  IS_NAMAQUALAND,
 } from './terrainMath';
 import { clamp, fbm2D, smoothstep } from '../core/noise';
 import type { WorldState } from '../core/types';
@@ -207,23 +208,23 @@ export class TerrainSystem {
            // Soft painterly meadow-to-trail blending (warm greens, sunlit chartreuse & rich earthy trail)
            float macroSun = 0.93 + 0.14 * sin(vTerrainWorldPos.x * 0.055) * cos(vTerrainWorldPos.z * 0.055);
            float macroFine = 0.96 + 0.08 * sin(vTerrainWorldPos.x * 0.18 + vTerrainWorldPos.z * 0.14);
-           vec3 meadowBase = grassTex * vec3(1.02, 1.06, 0.90) * macroSun * macroFine;
-           vec3 groundCol = mix(forestTex * vec3(0.92, 1.02, 0.86), meadowBase, meadowW * 0.85 + 0.15);
+           vec3 meadowBase = grassTex * ${IS_NAMAQUALAND ? 'vec3(1.18, 0.90, 0.58)' : 'vec3(1.02, 1.06, 0.90)'} * macroSun * macroFine;
+           vec3 groundCol = mix(forestTex * ${IS_NAMAQUALAND ? 'vec3(1.10, 0.80, 0.54)' : 'vec3(0.92, 1.02, 0.86)'}, meadowBase, meadowW * 0.85 + 0.15);
            groundCol = mix(groundCol, pebbleTex * 1.00, bankW);
            groundCol = mix(groundCol, dirtTex * vec3(0.76, 0.56, 0.36), smoothstep(0.08, 0.72, pathW) * 0.94);
-           vec3 lushTint = mix(vec3(0.94, 1.04, 0.86), diffuseColor.rgb * 1.48, 0.34);
+           vec3 lushTint = mix(${IS_NAMAQUALAND ? 'vec3(1.04, 0.94, 0.82)' : 'vec3(0.94, 1.04, 0.86)'}, diffuseColor.rgb * 1.48, 0.34);
            diffuseColor.rgb = groundCol * lushTint;
 
            // Hand-painted rippled sand sampled strictly in desert / beach regions (0 extra cost in meadow!)
            if (desertW + beachW > 0.01) {
-             vec3 sandTex = texture2D(uSandMap, vTerrainWorldPos.xz * 0.11).rgb;
+             vec3 sandTex = texture2D(uSandMap, vTerrainWorldPos.xz * ${IS_NAMAQUALAND ? '0.075' : '0.11'}).rgb;
              float duneShade = 0.94 + 0.10 * sin(vTerrainWorldPos.x * 0.04 + vTerrainWorldPos.z * 0.03);
-             vec3 desertCol = sandTex * vec3(1.02, 0.78, 0.48) * duneShade;
+             vec3 desertCol = sandTex * ${IS_NAMAQUALAND ? 'vec3(0.98, 0.56, 0.34)' : 'vec3(1.02, 0.78, 0.48)'} * duneShade;
              vec3 beachCol  = sandTex * vec3(1.04, 0.98, 0.82) * duneShade;
              diffuseColor.rgb = mix(diffuseColor.rgb, desertCol, desertW * (1.0 - rockMask * 0.65));
              diffuseColor.rgb = mix(diffuseColor.rgb, beachCol, beachW * (1.0 - rockMask * 0.45));
            }
-           diffuseColor.rgb = mix(diffuseColor.rgb, mix(cliffCol, vec3(0.74, 0.50, 0.34), desertW * 0.62), rockMask);
+           diffuseColor.rgb = mix(diffuseColor.rgb, mix(cliffCol, ${IS_NAMAQUALAND ? 'vec3(0.78, 0.42, 0.28)' : 'vec3(0.74, 0.50, 0.34)'}, desertW * 0.68), rockMask);
 
            float greenArea = smoothstep(0.01, 0.14, diffuseColor.g - diffuseColor.b) * (1.0 - rockMask) * (1.0 - bankW * 0.8) * (1.0 - desertW) * (1.0 - beachW);
            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.26, 0.94, 0.56), uAutumnAmount * greenArea * 0.62);
