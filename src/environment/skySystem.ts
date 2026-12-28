@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clamp, lerp } from '../core/noise';
 import type { WorldState } from '../core/types';
+import { getBiome } from '../world/terrainMath';
 
 export interface SkyColors {
   zenith: THREE.Color;
@@ -188,21 +189,27 @@ export class SkySystem {
             }
           }
 
-          // Interactive layered drifting stylized clouds!
-          if (d.y > 0.03) {
-            vec2 cloudUv = d.xz / (d.y + 0.22) * 1.6 + uWindOffset * 0.035;
+          // V14: Sculpted Pixar-style layered cumulus clouds with golden sunlit rims & soft lavender bellies!
+          if (d.y > 0.025) {
+            vec2 cloudUv = d.xz / (d.y + 0.24) * 1.45 + uWindOffset * 0.032;
             float n = fbm(cloudUv);
-            float thresh = mix(0.58, 0.30, clamp(uCloudCover, 0.0, 1.0));
-            float cloud = smoothstep(thresh, thresh + 0.24, n);
-            cloud *= smoothstep(0.03, 0.20, d.y);
+            float nBillow = fbm(cloudUv * 2.15 + vec2(3.1, 1.7));
+            float puff = n * 0.78 + nBillow * 0.22;
+            float thresh = mix(0.56, 0.28, clamp(uCloudCover, 0.0, 1.0));
+            float cloud = smoothstep(thresh, thresh + 0.16, puff);
+            cloud *= smoothstep(0.025, 0.18, d.y);
 
-            // Cloud self-shading lit warmly by sun
-            float nSun = fbm(cloudUv + uSunDir.xz * 0.08);
-            float lit = clamp((n - nSun) * 3.0 + 0.65, 0.25, 1.15);
-            vec3 cloudCol = mix(uHorizonColor * 0.82, mix(vec3(0.98, 0.98, 1.0), uSunColor, 0.38), lit);
-            // Darken storm clouds under heavy rain
-            cloudCol *= mix(1.0, 0.68, smoothstep(0.65, 1.0, uCloudCover));
-            sky = mix(sky, cloudCol, cloud * 0.88);
+            if (cloud > 0.01) {
+              float nSun = fbm(cloudUv + uSunDir.xz * 0.075);
+              float lit = clamp((n - nSun) * 3.8 + 0.62, 0.18, 1.25);
+              float rim = pow(max(dot(d, normalize(uSunDir)), 0.0), 4.0) * (1.0 - smoothstep(0.45, 0.92, puff));
+              vec3 bellyCol = mix(uHorizonColor * 0.76, vec3(0.72, 0.74, 0.90), 0.35);
+              vec3 topCol = mix(vec3(1.0, 0.99, 0.97), uSunColor, 0.44);
+              vec3 cloudCol = mix(bellyCol, topCol, lit) + uSunColor * rim * 0.38;
+              // Darken storm clouds under heavy rain
+              cloudCol *= mix(1.0, 0.66, smoothstep(0.65, 1.0, uCloudCover));
+              sky = mix(sky, cloudCol, cloud * 0.92);
+            }
           }
 
           // Subtle magical rainbow arc opposite sun after rain!
@@ -355,10 +362,34 @@ export class SkySystem {
       scene.environmentIntensity = lerp(0.42, 0.90, dayF) * (state.weather === 'rain' ? 0.82 : 1.0);
     }
 
-    // Atmospheric FogExp2: pastel blue at noon, warm peach-gold at dawn/dusk!
-    const pastelDayFog = new THREE.Color(state.season === 'winter' ? 0xdbeefd : 0xc6e4fc);
+    // V14: Smooth biome-specific atmospheric grading (apricot desert, aqua coast, icy peaks, pastel lavender valley!)
+    const curBiome = getBiome(playerPos.x, playerPos.z);
+    if (!this.biomeFogTarget) {
+      this.biomeFogTarget = new THREE.Color(0xc6e4fc);
+      this.biomeFogSmooth = new THREE.Color(0xc6e4fc);
+    }
+    const pastelDayFog = new THREE.Color(state.season === 'winter' ? 0xdbeefd : 0xc4e0fc);
     const peachFog = new THREE.Color(0xffcfa0);
-    this.colors.fogColor.copy(this.colors.horizon).lerp(pastelDayFog, dayF * (1.0 - sunsetF) * 0.42).lerp(peachFog, sunsetF * 0.55);
+    if (curBiome === 'desert') {
+      this.biomeFogTarget.setHex(0xffcfa2);
+      // Warm golden desert sand + subtle cool lavender shadow bounce!
+      this.hemiLight.groundColor.lerp(new THREE.Color(0xa6869e), 0.36 * dayF);
+      this.sunLight.color.lerp(new THREE.Color(0xffd288), 0.25 * dayF);
+      fogBase *= 1.12;
+    } else if (curBiome === 'beach' || curBiome === 'ocean') {
+      this.biomeFogTarget.setHex(0xc0ebfb);
+      this.hemiLight.groundColor.lerp(new THREE.Color(0xc8b482), 0.30 * dayF);
+    } else if (curBiome === 'snow_mountain') {
+      this.biomeFogTarget.setHex(0xd4eaf8);
+      this.hemiLight.groundColor.lerp(new THREE.Color(0x9ab8d8), 0.42 * dayF);
+    } else {
+      this.biomeFogTarget.copy(pastelDayFog);
+    }
+    this.biomeFogSmooth.lerp(this.biomeFogTarget, clamp(dt * 1.6, 0, 1));
+    this.colors.fogColor
+      .copy(this.colors.horizon)
+      .lerp(this.biomeFogSmooth, dayF * (1.0 - sunsetF) * 0.56)
+      .lerp(peachFog, sunsetF * 0.58);
     if (!scene.fog || !(scene.fog instanceof THREE.FogExp2)) {
       scene.fog = new THREE.FogExp2(this.colors.fogColor.getHex(), fogBase * fogMult);
     } else {
@@ -366,4 +397,7 @@ export class SkySystem {
       scene.fog.density = lerp(scene.fog.density, fogBase * fogMult, clamp(dt * 1.5, 0, 1));
     }
   }
+
+  private biomeFogTarget: THREE.Color | null = null;
+  private biomeFogSmooth: THREE.Color = new THREE.Color(0xc6e4fc);
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { VillagerRole } from '../core/craftingData';
+import { getWovenFabricNormal, getLeatherNormal, getKnitWoolNormal } from './miiTextures';
 
 export type MiiHairStyle = 'spiky' | 'bob' | 'ponytail' | 'long' | 'curly' | 'bun' | 'braid' | 'mohawk' | 'wavy' | 'none';
 export type MiiEyeStyle = 'round' | 'happy' | 'sharp';
@@ -282,10 +283,15 @@ export function generateVillagerMii(
   return cfg;
 }
 
-/** Injects a lightweight warm Fresnel Rim Light contour so Mii characters pop crisply on mobile (including Eco+) */
-function applyMiiRimLight(mat: THREE.MeshStandardMaterial, rimHex: number, strength: number): void {
+/** Injects lightweight Pixar shading: warm Fresnel rim + subtle skin SSS wrap + silky anisotropic hair band */
+function applyMiiRimLight(
+  mat: THREE.MeshStandardMaterial,
+  rimHex: number,
+  strength: number,
+  mode: 'skin' | 'hair' | 'cloth' = 'cloth'
+): void {
   const rimCol = new THREE.Color(rimHex);
-  mat.customProgramCacheKey = () => `mii-rim-v13-${rimHex.toString(16)}-${Math.round(strength * 100)}`;
+  mat.customProgramCacheKey = () => `mii-pixar-v14-${mode}-${rimHex.toString(16)}-${Math.round(strength * 100)}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uRimColor = { value: rimCol };
     shader.uniforms.uRimStrength = { value: strength };
@@ -304,8 +310,20 @@ function applyMiiRimLight(mat: THREE.MeshStandardMaterial, rimHex: number, stren
         {
           vec3 rV = normalize(vViewPosition);
           vec3 rN = normalize(normal);
-          float fres = pow(1.0 - max(0.0, dot(rN, rV)), 2.45);
+          float NoV = max(0.0, dot(rN, rV));
+          float fres = pow(1.0 - NoV, 2.55);
           outgoingLight += uRimColor * fres * uRimStrength;
+          ${
+            mode === 'hair'
+              ? `// Silky Pixar anisotropic crown highlight band
+                 float hairBand = exp(-pow((rN.y - 0.56) * 5.2, 2.0)) * smoothstep(0.15, 0.85, NoV);
+                 outgoingLight += mix(diffuseColor.rgb, vec3(1.0, 0.96, 0.90), 0.55) * hairBand * 0.24;`
+              : mode === 'skin'
+                ? `// Soft warm peach subsurface wrap for cheeks, ears & nose
+                   float sssWrap = pow(1.0 - NoV, 1.55) * 0.14;
+                   outgoingLight += vec3(1.0, 0.52, 0.40) * diffuseColor.rgb * sssWrap;`
+                : ''
+          }
         }
         #include <opaque_fragment>
         `
@@ -316,7 +334,7 @@ function applyMiiRimLight(mat: THREE.MeshStandardMaterial, rimHex: number, stren
 
 /**
  * Clones mii_avatar.glb, swaps visible modular parts (head/hair/eyes/brows/nose/mouth/outfit/accessories/beard/freckles),
- * applies stature morph, and tints ONLY the 7 named materials so every character stays lightweight!
+ * applies stature morph, and upgrades materials with shared procedural PBR textures & Pixar shading!
  */
 export function buildMiiInstance(proto: THREE.Object3D, cfg: MiiConfig, castShadows = true): THREE.Group {
   const clone = proto.clone(true) as THREE.Group;
@@ -331,7 +349,7 @@ export function buildMiiInstance(proto: THREE.Object3D, cfg: MiiConfig, castShad
     Mii_Mat_Shoes: cfg.shoeColor,
     Mii_Mat_Accent: cfg.accentColor,
   };
-  const satinSet = new Set(['Mii_Mat_Skin', 'Mii_Mat_Hair', 'Mii_Mat_Top', 'Mii_Mat_Bottom', 'Mii_Mat_Shoes']);
+  const satinSet = new Set(['Mii_Mat_Skin', 'Mii_Mat_Hair', 'Mii_Mat_Top', 'Mii_Mat_Bottom', 'Mii_Mat_Shoes', 'Mii_Mat_Accent']);
   const beardMode = getEffectiveBeard(cfg);
   const backAcc: MiiBackAccessory = cfg.backAccessory ?? 'none';
 
@@ -373,16 +391,84 @@ export function buildMiiInstance(proto: THREE.Object3D, cfg: MiiConfig, castShad
       const mesh = obj as THREE.Mesh;
       mesh.castShadow = castShadows;
       mesh.receiveShadow = castShadows;
+      const geom = mesh.geometry;
+      if (geom && !geom.attributes.uv) {
+        const pos = geom.attributes.position as THREE.BufferAttribute;
+        const norm = geom.attributes.normal as THREE.BufferAttribute | undefined;
+        const uvs = new Float32Array(pos.count * 2);
+        for (let i = 0; i < pos.count; i++) {
+          const x = pos.getX(i);
+          const y = pos.getY(i);
+          const z = pos.getZ(i);
+          const ny = norm ? Math.abs(norm.getY(i)) : 0;
+          const nx = norm ? Math.abs(norm.getX(i)) : 0;
+          if (ny > 0.72) {
+            uvs[i * 2] = x * 2.2;
+            uvs[i * 2 + 1] = z * 2.2;
+          } else if (nx > 0.72) {
+            uvs[i * 2] = z * 2.2;
+            uvs[i * 2 + 1] = y * 2.2;
+          } else {
+            uvs[i * 2] = x * 2.2;
+            uvs[i * 2 + 1] = y * 2.2;
+          }
+        }
+        geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+      }
       const applyMat = (m: THREE.Material): THREE.Material => {
         const key = m.name || '';
         const baseKey = key.split('.')[0];
+        if (baseKey === 'Mii_Mat_Leather') {
+          if (matCache.has(baseKey)) return matCache.get(baseKey)!;
+          const cloned = (m as THREE.MeshStandardMaterial).clone();
+          cloned.normalMap = getLeatherNormal();
+          cloned.normalScale.set(0.55, 0.55);
+          cloned.roughness = 0.54;
+          cloned.envMapIntensity = 1.15;
+          matCache.set(baseKey, cloned);
+          return cloned;
+        }
+        if (baseKey === 'Mii_Mat_Blush') {
+          if (matCache.has(baseKey)) return matCache.get(baseKey)!;
+          const cloned = (m as THREE.MeshStandardMaterial).clone();
+          cloned.color.set('#f28575');
+          cloned.roughness = 0.85;
+          matCache.set(baseKey, cloned);
+          return cloned;
+        }
         if (!tintMap[baseKey]) return m;
         if (matCache.has(baseKey)) return matCache.get(baseKey)!;
         const cloned = (m as THREE.MeshStandardMaterial).clone();
         cloned.color.set(tintMap[baseKey]);
+        if (baseKey === 'Mii_Mat_Iris') {
+          cloned.roughness = 0.08;
+          cloned.metalness = 0.14;
+          cloned.envMapIntensity = 1.85;
+          cloned.emissive.set(tintMap[baseKey]);
+          cloned.emissiveIntensity = 0.18;
+        } else if (baseKey === 'Mii_Mat_Top' || baseKey === 'Mii_Mat_Bottom') {
+          cloned.normalMap = getWovenFabricNormal();
+          cloned.normalScale.set(0.45, 0.45);
+          cloned.roughness = 0.78;
+        } else if (baseKey === 'Mii_Mat_Shoes') {
+          cloned.normalMap = getLeatherNormal();
+          cloned.normalScale.set(0.48, 0.48);
+          cloned.roughness = 0.58;
+        } else if (baseKey === 'Mii_Mat_Accent') {
+          cloned.normalMap = getKnitWoolNormal();
+          cloned.normalScale.set(0.42, 0.42);
+          cloned.roughness = 0.68;
+        }
         if (satinSet.has(baseKey)) {
-          cloned.roughness = THREE.MathUtils.clamp(cloned.roughness, 0.60, 0.82);
-          applyMiiRimLight(cloned, baseKey === 'Mii_Mat_Skin' ? 0xffdfc4 : 0xffe8c2, baseKey === 'Mii_Mat_Hair' ? 0.22 : 0.18);
+          const mode: 'skin' | 'hair' | 'cloth' = baseKey === 'Mii_Mat_Skin' ? 'skin' : baseKey === 'Mii_Mat_Hair' ? 'hair' : 'cloth';
+          if (mode === 'skin') cloned.roughness = 0.62;
+          else if (mode === 'hair') cloned.roughness = 0.48;
+          applyMiiRimLight(
+            cloned,
+            mode === 'skin' ? 0xffdfc4 : 0xffe8c2,
+            mode === 'hair' ? 0.22 : 0.17,
+            mode
+          );
         }
         matCache.set(baseKey, cloned);
         return cloned;

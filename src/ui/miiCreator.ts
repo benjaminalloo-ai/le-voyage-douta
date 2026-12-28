@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getMiiPedestalShadowTex } from '../player/miiTextures';
 import {
   MII_CLOTH_SWATCHES,
   MII_EYE_SWATCHES,
@@ -299,6 +300,7 @@ export class MiiCreatorModal {
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.08;
+      this.previewHost.style.background = 'radial-gradient(circle at 50% 34%, #3d523a 0%, #243127 56%, #141a15 100%)';
       this.previewHost.appendChild(renderer.domElement);
 
       const scene = new THREE.Scene();
@@ -319,17 +321,26 @@ export class MiiCreatorModal {
 
       const pedestal = new THREE.Mesh(
         new THREE.CylinderGeometry(0.76, 0.88, 0.12, 36),
-        new THREE.MeshStandardMaterial({ color: 0x6b4728, roughness: 0.74 })
+        new THREE.MeshStandardMaterial({ color: 0x6b4728, roughness: 0.72 })
       );
       pedestal.position.y = -0.06;
       scene.add(pedestal);
       const ring = new THREE.Mesh(
         new THREE.TorusGeometry(0.77, 0.018, 12, 48),
-        new THREE.MeshStandardMaterial({ color: 0xeec46a, roughness: 0.36, metalness: 0.45 })
+        new THREE.MeshStandardMaterial({ color: 0xeec46a, roughness: 0.34, metalness: 0.48 })
       );
       ring.rotation.x = Math.PI / 2;
       ring.position.y = -0.005;
       scene.add(ring);
+
+      // Grounded soft contact AO shadow disc under boots on the wooden turntable
+      const aoShadow = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.95, 0.95),
+        new THREE.MeshBasicMaterial({ map: getMiiPedestalShadowTex(), transparent: true, depthWrite: false })
+      );
+      aoShadow.rotation.x = -Math.PI / 2;
+      aoShadow.position.y = 0.004;
+      scene.add(aoShadow);
 
       const pivot = new THREE.Group();
       scene.add(pivot);

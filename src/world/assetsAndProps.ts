@@ -589,6 +589,10 @@ export class WorldAssets {
             // Soft stylized satin roughness (0.60 - 0.85, zero chalky flatness or hard plastic!)
             mat.roughness = THREE.MathUtils.clamp(mat.roughness || 0.74, 0.62, 0.84);
             mat.envMapIntensity = isRock ? 0.98 : 0.88;
+            if (mat.normalMap) {
+              const ns = mName.includes('bark') || name === 'ph_root_cluster' || name === 'ph_stump_alt' ? 1.38 : isRock ? 1.24 : 1.05;
+              mat.normalScale.set(ns, ns);
+            }
             this.injectSnowShader(mat);
           } else if (name === 'ph_lambis_shell') {
             mat.roughness = 0.42;
@@ -1878,6 +1882,11 @@ export class WorldAssets {
       return ny >= minNy;
     };
 
+    const aoSpots: [number, number, number, number][] = [];
+    const pushAo = (x: number, z: number, r: number, strength = 0.34) => {
+      aoSpots.push([x, z, r, strength]);
+    };
+
     // --- A. Hero framing near Spawn Clearing (0, 32) so Start Menu & Clearing shine with V13 color & detail ---
     const fgV13: [string, number, number, number, number, number, number][] = [
       ['jacaranda_tree', -14.8, 19.2, 1.05, 0.7, -0.18, 0.65],
@@ -1895,7 +1904,14 @@ export class WorldAssets {
     ];
     for (const [key, x, z, sc, ry, yOff, col] of fgV13) {
       addM(key, x, z, sc, ry, yOff, 0.04, col);
+      pushAo(x, z, key === 'jacaranda_tree' ? 2.4 * sc : key === 'ph_root_cluster' ? 1.8 * sc : key === 'ph_stump_alt' ? 1.3 * sc : 0.95 * sc, 0.40);
     }
+    // Grounding AO for existing foreground Start Menu landmarks (arch, mossy boulders, sakura trunks, giant trees)
+    pushAo(-8.8, 19.6, 1.75, 0.42);
+    pushAo(9.2, 19.0, 1.65, 0.42);
+    pushAo(-11.5, 25.2, 1.45, 0.40);
+    pushAo(-8.8, 12.2, 2.2, 0.36);
+    pushAo(10.6, 13.8, 2.1, 0.36);
 
     // --- B. Valley / Meadows / Forest / Highland scatter ---
     const valleyDefs: {
@@ -1930,11 +1946,14 @@ export class WorldAssets {
         const sc = cfg.sMin + rng() * (cfg.sMax - cfg.sMin);
         const doHarvest = cfg.harvest && cfg.harvestEvery && placed % cfg.harvestEvery === 0;
         addM(cfg.key, x, z, sc, rng() * Math.PI * 2, cfg.yOff, 0.06, cfg.colR, doHarvest ? cfg.harvest : undefined, 2);
+        if (cfg.key === 'jacaranda_tree' || cfg.key === 'ph_root_cluster' || cfg.key === 'ph_stump_alt') {
+          pushAo(x, z, (cfg.key === 'jacaranda_tree' ? 2.1 : 1.45) * sc, 0.34);
+        }
         placed++;
       }
     }
 
-    // --- C. Desert & Oasis Deluxe CC0 Pack (Quiver trees, desert boulders, succulents, dry shrubs) ---
+    // --- C. Desert & Oasis Deluxe CC0 Pack (Quiver trees, boulder+succulent+bush grounded clusters) ---
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 + 0.4;
       const r = OASIS_CENTER.radius * (1.28 + rng() * 0.45);
@@ -1942,6 +1961,7 @@ export class WorldAssets {
       const qz = OASIS_CENTER.z + Math.sin(a) * r;
       if (getTerrainHeight(qx, qz) > 6.8) {
         addM('ph_quiver_tree', qx, qz, 1.0 + rng() * 0.35, rng() * Math.PI * 2, -0.22, 0.05, 0.55, 'wood', 3);
+        pushAo(qx, qz, 1.8, 0.34);
       }
     }
     let qCount = 0;
@@ -1957,10 +1977,20 @@ export class WorldAssets {
       if (ny < 0.74) continue;
       const r = rng();
       if (r < 0.14 && qCount < 34) {
-        addM('ph_quiver_tree', x, z, 0.88 + rng() * 0.52, rng() * Math.PI * 2, -0.22, 0.06, 0.52, qCount % 3 === 0 ? 'wood' : undefined, 3);
+        const sc = 0.88 + rng() * 0.52;
+        addM('ph_quiver_tree', x, z, sc, rng() * Math.PI * 2, -0.22, 0.06, 0.52, qCount % 3 === 0 ? 'wood' : undefined, 3);
+        pushAo(x, z, 1.65 * sc, 0.34);
         qCount++;
       } else if (r < 0.40 && dbCount < 88) {
-        addM('ph_desert_boulder', x, z, 0.85 + rng() * 1.45, rng() * Math.PI * 2, -0.35, 0.10, 1.15, dbCount % 2 === 0 ? 'stone' : 'flint', 2);
+        const sc = 0.85 + rng() * 1.45;
+        addM('ph_desert_boulder', x, z, sc, rng() * Math.PI * 2, -0.38, 0.10, 1.15, dbCount % 2 === 0 ? 'stone' : 'flint', 2);
+        pushAo(x, z, 2.25 * sc, 0.42);
+        // V14: Hug desert boulders with succulents & dry desert shrubs so nothing floats on bare sand!
+        for (let k = 0; k < 2; k++) {
+          const ha = rng() * Math.PI * 2;
+          const hr = 1.25 * sc + rng() * 0.75;
+          addM(k === 0 ? 'ph_desert_succulent' : 'ph_desert_bush', x + Math.cos(ha) * hr, z + Math.sin(ha) * hr, 0.82 + rng() * 0.45, rng() * Math.PI * 2, -0.05, 0.08);
+        }
         dbCount++;
       } else if (r < 0.70 && dsCount < 115) {
         addM('ph_desert_succulent', x, z, 0.90 + rng() * 0.80, rng() * Math.PI * 2, -0.04, 0.08, 0, dsCount % 5 === 0 ? 'plant' : undefined, 2);
@@ -1971,7 +2001,7 @@ export class WorldAssets {
       }
     }
 
-    // --- D. Beaches & Tropical Islands (Lambis conch shells, coastal boulders, beach stones, dune grass) ---
+    // --- D. Beaches & Tropical Islands (Rock + Conch Shell + Coastal Grass natural micro-clusters!) ---
     for (const isl of ISLANDS) {
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * Math.PI * 2 + rng() * 0.4;
@@ -1980,7 +2010,22 @@ export class WorldAssets {
         const rz = isl.z + Math.sin(a) * r;
         const ry = getTerrainHeight(rx, rz);
         if (ry < 0.1 || ry > 2.8) continue;
-        addM(i % 2 === 0 ? 'ph_coast_rocks' : 'ph_beach_stones', rx, rz, 0.85 + rng() * 0.65, rng() * Math.PI * 2, -0.20, 0.06, i % 2 === 0 ? 1.1 : 0, i === 0 ? 'stone' : undefined);
+        const sc = 0.85 + rng() * 0.65;
+        const isRock = i % 2 === 0;
+        addM(isRock ? 'ph_coast_rocks' : 'ph_beach_stones', rx, rz, sc, rng() * Math.PI * 2, -0.22, 0.06, isRock ? 1.1 : 0, i === 0 ? 'stone' : undefined);
+        pushAo(rx, rz, (isRock ? 2.1 : 1.3) * sc, 0.36);
+        if (isRock) {
+          // Cluster lambis shells & dune grass right next to coastal rock!
+          for (let k = 0; k < 2; k++) {
+            const ca = a + (k === 0 ? 0.9 : -0.8);
+            const cr = 1.2 * sc + rng() * 0.6;
+            const cx = rx + Math.cos(ca) * cr;
+            const cz = rz + Math.sin(ca) * cr;
+            if (getTerrainHeight(cx, cz) > 0.18) {
+              addM(k === 0 ? 'ph_lambis_shell' : 'ph_beach_grass', cx, cz, k === 0 ? 1.05 + rng() * 0.35 : 0.95 + rng() * 0.4, rng() * Math.PI * 2, -0.02, 0.05);
+            }
+          }
+        }
       }
       for (let i = 0; i < 8; i++) {
         const a = rng() * Math.PI * 2;
@@ -2010,7 +2055,12 @@ export class WorldAssets {
         addM('ph_beach_stones', x, z, 0.8 + rng() * 0.8, rng() * Math.PI * 2, -0.10, 0.06);
         bsCount++;
       } else if (r < 0.58 && crCount < 42 && y < 3.6) {
-        addM('ph_coast_rocks', x, z, 0.85 + rng() * 0.85, rng() * Math.PI * 2, -0.25, 0.08, 1.25, crCount % 2 === 0 ? 'stone' : undefined, 2);
+        const sc = 0.85 + rng() * 0.85;
+        addM('ph_coast_rocks', x, z, sc, rng() * Math.PI * 2, -0.26, 0.08, 1.25, crCount % 2 === 0 ? 'stone' : undefined, 2);
+        pushAo(x, z, 2.15 * sc, 0.36);
+        const ha = rng() * Math.PI * 2;
+        addM('ph_lambis_shell', x + Math.cos(ha) * 1.4, z + Math.sin(ha) * 1.4, 1.05, rng() * Math.PI * 2, -0.02, 0.05);
+        addM('ph_beach_grass', x + Math.cos(ha + 2.1) * 1.5, z + Math.sin(ha + 2.1) * 1.5, 1.05, rng() * Math.PI * 2, -0.03, 0.05);
         crCount++;
       } else if (bgCount < 165 && y > 1.0) {
         addM('ph_beach_grass', x, z, 0.85 + rng() * 0.85, rng() * Math.PI * 2, -0.04, 0.06);
@@ -2032,9 +2082,59 @@ export class WorldAssets {
         addM('alpine_pine_sapling', x, z, 0.90 + rng() * 0.65, rng() * Math.PI * 2, -0.14, 0.05, 0.30, spCount % 5 === 0 ? 'wood' : undefined, 2);
         spCount++;
       } else if (srCount < 42) {
-        addM('ph_desert_boulder', x, z, 0.90 + rng() * 1.25, rng() * Math.PI * 2, -0.32, 0.10, 1.15, srCount % 2 === 0 ? 'stone' : 'crystal', 2);
+        const sc = 0.90 + rng() * 1.25;
+        addM('ph_desert_boulder', x, z, sc, rng() * Math.PI * 2, -0.34, 0.10, 1.15, srCount % 2 === 0 ? 'stone' : 'crystal', 2);
+        pushAo(x, z, 2.0 * sc, 0.34);
         srCount++;
       }
+    }
+
+    // --- F. V14: ONE single InstancedMesh for feathered Contact AO discs beneath key props (0 cost in Eco+!) ---
+    if (aoSpots.length > 0) {
+      const aoCanvas = document.createElement('canvas');
+      aoCanvas.width = 64;
+      aoCanvas.height = 64;
+      const ctx = aoCanvas.getContext('2d')!;
+      const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 31);
+      g.addColorStop(0, 'rgba(18, 22, 12, 0.44)');
+      g.addColorStop(0.55, 'rgba(20, 24, 14, 0.20)');
+      g.addColorStop(1, 'rgba(20, 24, 14, 0.0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 64, 64);
+      const aoTex = new THREE.CanvasTexture(aoCanvas);
+      aoTex.needsUpdate = true;
+
+      const aoGeo = new THREE.PlaneGeometry(2, 2);
+      aoGeo.rotateX(-Math.PI / 2);
+      const aoMat = new THREE.MeshBasicMaterial({
+        map: aoTex,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      });
+      const aoIM = new THREE.InstancedMesh(aoGeo, aoMat, aoSpots.length);
+      aoIM.name = 'Props_ContactAO';
+      aoIM.renderOrder = 2;
+      const up = new THREE.Vector3(0, 1, 0);
+      const norm = new THREE.Vector3();
+      const quat = new THREE.Quaternion();
+      for (let i = 0; i < aoSpots.length; i++) {
+        const [ax, az, ar] = aoSpots[i];
+        const ay = getTerrainHeight(ax, az);
+        const [nx, ny, nz] = getTerrainNormal(ax, az);
+        norm.set(nx, ny, nz).normalize();
+        quat.setFromUnitVectors(up, norm);
+        dummy.position.set(ax, ay + 0.06, az);
+        dummy.quaternion.copy(quat);
+        dummy.scale.set(ar, 1, ar);
+        dummy.updateMatrix();
+        aoIM.setMatrixAt(i, dummy.matrix);
+      }
+      aoIM.instanceMatrix.needsUpdate = true;
+      aoIM.computeBoundingSphere();
+      this.group.add(aoIM);
     }
 
     const castKeys = new Set([

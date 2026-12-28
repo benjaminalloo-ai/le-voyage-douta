@@ -405,7 +405,8 @@ export class PlayerRig {
 
   public setQuality(quality: QualityId): void {
     const shadowsOn = quality === 'balanced' || quality === 'ultra';
-    this.blobShadow.visible = !shadowsOn;
+    this.blobShadow.visible = true;
+    (this.blobShadow.material as THREE.MeshBasicMaterial).opacity = shadowsOn ? 0.34 : 0.72;
     this.shellFur?.setQuality(this.activeMode === 'outa' ? quality : 'eco_plus');
     if (this.miiModel) {
       this.miiModel.traverse((o) => {

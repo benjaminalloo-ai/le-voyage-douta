@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { WorldState } from '../core/types';
+import { getBiome } from '../world/terrainMath';
 
 function makeSoftDotTexture(size = 64): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -246,10 +247,62 @@ export class AtmosphereParticles {
       fa.needsUpdate = true;
     }
 
+      // V14: Golden sunlit pollen motes drifting in forest/meadow clearing rays + desert blowing sand wisps!
+    if (!this.pollenPts) this.initPollenAndSandWisps();
+    const curBiome = this.biomeFn(playerPos.x, playerPos.z);
+    if (this.pollenPts && this.pollenMat) {
+      const pActive = dayFactor > 0.35 && state.season !== 'winter' && state.weather !== 'rain' && curBiome !== 'snow_mountain';
+      const activePollen = Math.max(8, Math.round(72 * scale));
+      this.pollenPts.visible = pActive;
+      if (pActive) {
+        this.pollenPts.geometry.setDrawRange(0, activePollen);
+        const isDesert = curBiome === 'desert';
+        this.pollenMat.color.setHex(isDesert ? 0xffdfb0 : 0xffe99c);
+        this.pollenMat.opacity = (isDesert ? 0.38 : 0.62) * dayFactor;
+        const pa = this.pollenPts.geometry.getAttribute('position') as THREE.BufferAttribute;
+        for (let i = 0; i < activePollen; i++) {
+          const sd = this.pollenSeeds[i];
+          let x = pa.getX(i) + (wx * (isDesert ? 3.2 : 0.55) + Math.sin(elapsed * 0.9 + sd) * 0.35) * dt;
+          let y = pa.getY(i) + Math.sin(elapsed * 1.1 + sd * 1.9) * 0.25 * dt;
+          let z = pa.getZ(i) + (wz * (isDesert ? 3.2 : 0.55) + Math.cos(elapsed * 0.8 + sd) * 0.35) * dt;
+          if (Math.abs(x - playerPos.x) > 22) x = playerPos.x + (Math.random() - 0.5) * 38;
+          if (Math.abs(z - playerPos.z) > 22) z = playerPos.z + (Math.random() - 0.5) * 38;
+          if (y < playerPos.y + 0.3 || y > playerPos.y + 9.5) y = playerPos.y + 0.8 + Math.random() * 7.2;
+          pa.setXYZ(i, x, y, z);
+        }
+        pa.needsUpdate = true;
+      }
+    }
+    if (this.sandWispMesh && this.sandWispUniforms) {
+      const showSand = curBiome === 'desert' && scale >= 0.4;
+      this.sandWispMesh.visible = showSand;
+      if (showSand) {
+        this.sandWispUniforms.uTime.value = elapsed;
+        this.sandWispUniforms.uOpacity.value = 0.22 * (0.6 + state.windStrength * 0.6) * dayFactor;
+        const nW = Math.max(4, Math.round(14 * scale));
+        this.sandWispMesh.count = nW;
+        const wd = this.bfDummy;
+        const windAng = Math.atan2(wz, wx);
+        for (let i = 0; i < nW; i++) {
+          const sd = this.sandSeeds[i];
+          const prog = ((elapsed * (0.14 + (sd % 0.08)) + sd * 0.37) % 1.0) - 0.5;
+          const lateral = ((sd * 13.7) % 1.0 - 0.5) * 34;
+          const sx = playerPos.x + Math.cos(windAng) * prog * 48 - Math.sin(windAng) * lateral;
+          const sz = playerPos.z + Math.sin(windAng) * prog * 48 + Math.cos(windAng) * lateral;
+          wd.position.set(sx, playerPos.y + 0.35 + (sd % 1.1) * 0.9, sz);
+          wd.rotation.set(0, -windAng, 0);
+          wd.scale.set(9.5 + (sd % 4.5), 1.3 + (sd % 0.6), 1.0);
+          wd.updateMatrix();
+          this.sandWispMesh.setMatrixAt(i, wd.matrix);
+        }
+        this.sandWispMesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+
     // V13: Living daytime butterflies drifting over sunny meadows (hidden at night/winter/heavy rain)
     if (!this.butterflyMesh) this.initButterflies();
     if (this.butterflyMesh && this.bfUniforms) {
-      const bfActive = dayFactor > 0.3 && state.season !== 'winter' && state.weather !== 'rain';
+      const bfActive = dayFactor > 0.3 && state.season !== 'winter' && state.weather !== 'rain' && curBiome !== 'snow_mountain';
       this.butterflyMesh.visible = bfActive;
       if (bfActive) {
         this.bfUniforms.uTime.value = elapsed;
@@ -326,5 +379,81 @@ export class AtmosphereParticles {
     if (im.instanceColor) im.instanceColor.needsUpdate = true;
     this.butterflyMesh = im;
     this.group.add(im);
+  }
+
+  private biomeFn = getBiome;
+  private pollenPts: THREE.Points | null = null;
+  private pollenMat: THREE.PointsMaterial | null = null;
+  private pollenSeeds: number[] = [];
+  private sandWispMesh: THREE.InstancedMesh | null = null;
+  private sandWispUniforms: { uTime: { value: number }; uOpacity: { value: number } } | null = null;
+  private sandSeeds: number[] = [];
+
+  private initPollenAndSandWisps(): void {
+    // 1. Golden sunlit pollen motes drifting lazily through forest rays
+    const countP = 72;
+    const pArr = new Float32Array(countP * 3);
+    for (let i = 0; i < countP; i++) {
+      pArr[i * 3] = (Math.random() - 0.5) * 36;
+      pArr[i * 3 + 1] = 1.0 + Math.random() * 7.5;
+      pArr[i * 3 + 2] = (Math.random() - 0.5) * 36;
+      this.pollenSeeds.push(i * 2.13 + Math.random());
+    }
+    const pGeo = new THREE.BufferGeometry();
+    pGeo.setAttribute('position', new THREE.BufferAttribute(pArr, 3));
+    this.pollenMat = new THREE.PointsMaterial({
+      map: this.softDotTex,
+      color: 0xffe99c,
+      size: 0.24,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.pollenPts = new THREE.Points(pGeo, this.pollenMat);
+    this.pollenPts.frustumCulled = false;
+    this.pollenPts.renderOrder = 9;
+    this.group.add(this.pollenPts);
+
+    // 2. Translucent wind-swept sand wisp ribbons skimming across desert dune crests
+    const wGeo = new THREE.PlaneGeometry(1, 1);
+    this.sandWispUniforms = { uTime: { value: 0 }, uOpacity: { value: 0.20 } };
+    const wMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      uniforms: this.sandWispUniforms,
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uOpacity;
+        varying vec2 vUv;
+        void main() {
+          float fadeX = sin(vUv.x * 3.14159265);
+          float fadeY = sin(vUv.y * 3.14159265);
+          float streak = 0.6 + 0.4 * sin(vUv.x * 16.0 - uTime * 3.4 + vUv.y * 5.0);
+          float a = fadeX * fadeX * fadeY * streak * uOpacity;
+          if (a < 0.005) discard;
+          gl_FragColor = vec4(vec3(0.96, 0.84, 0.62), a);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+    const maxW = 14;
+    this.sandWispMesh = new THREE.InstancedMesh(wGeo, wMat, maxW);
+    this.sandWispMesh.frustumCulled = false;
+    this.sandWispMesh.renderOrder = 6;
+    for (let i = 0; i < maxW; i++) {
+      this.sandSeeds.push(i * 1.47 + Math.random() * 0.7);
+    }
+    this.sandWispMesh.visible = false;
+    this.group.add(this.sandWispMesh);
   }
 }

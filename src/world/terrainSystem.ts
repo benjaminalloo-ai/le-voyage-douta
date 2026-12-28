@@ -237,8 +237,28 @@ export class TerrainSystem {
            vec3 snowCol = vec3(0.92, 0.96, 1.00) * (0.96 + 0.05 * sin(vTerrainWorldPos.x * 0.12));
            diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, clamp(snowMask, 0.0, 1.0));
 
-           // Soft damp darkening near shoreline & during rainfall
-           diffuseColor.rgb *= (1.0 - uWetness * 0.18 - bankW * 0.08);`
+           // Soft damp darkening near shoreline & during rainfall + glistening wet beach sand band!
+           float wetSandBand = beachW * (1.0 - smoothstep(0.05, 0.82, vTerrainWorldPos.y));
+           diffuseColor.rgb *= (1.0 - uWetness * 0.18 - bankW * 0.08 - wetSandBand * 0.30);
+
+           // V14: Subtle dappled forest canopy light patches (gobo) breaking flat sunlit grass/dirt (skip in Eco+)
+           if (uLowDetail < 0.75) {
+             float goboMask = (1.0 - desertW) * (1.0 - beachW) * (1.0 - permSnowW) * (1.0 - rockMask) * (1.0 - uSnowAmount * 0.6);
+             float g1 = sin(vTerrainWorldPos.x * 0.42 + vTerrainWorldPos.z * 0.28) * cos(vTerrainWorldPos.z * 0.39 - vTerrainWorldPos.x * 0.22);
+             float g2 = sin(vTerrainWorldPos.x * 0.95 - vTerrainWorldPos.z * 0.78);
+             float dapple = smoothstep(-0.22, 0.55, g1 * 0.72 + g2 * 0.28);
+             diffuseColor.rgb *= mix(1.0, 0.86 + dapple * 0.21, goboMask * 0.75);
+
+             // Subtle sunlit silica pinpoint sparkle glints on dry desert sand ripples (smooth round dots!)
+             if (desertW > 0.25) {
+               vec2 spCell = floor(vTerrainWorldPos.xz * 24.0);
+               vec2 spLocal = fract(vTerrainWorldPos.xz * 24.0) - 0.5;
+               float sg = fract(sin(dot(spCell, vec2(12.9898, 78.233))) * 43758.5453);
+               float roundDot = 1.0 - smoothstep(0.08, 0.34, length(spLocal));
+               float sv = max(0.0, sin(dot(vTerrainWorldPos.xz, vec2(0.8, 0.6)) * 1.4));
+               diffuseColor.rgb += vec3(0.55, 0.45, 0.28) * smoothstep(0.955, 0.999, sg) * roundDot * sv * desertW * 0.55;
+             }
+           }`
         )
         .replace(
           '#include <normal_fragment_maps>',
@@ -280,6 +300,8 @@ export class TerrainSystem {
            }
            roughnessFactor = clamp(texRough, 0.60, 0.85);
            roughnessFactor = mix(roughnessFactor, 0.28, vBiomeMask.y * 0.48);
+           float wetSandR = vBiomeExtra.y * (1.0 - smoothstep(0.05, 0.82, vTerrainWorldPos.y));
+           roughnessFactor = mix(roughnessFactor, 0.18, wetSandR * 0.85);
            roughnessFactor = mix(roughnessFactor, 0.30, uWetness * 0.64);
            roughnessFactor = mix(roughnessFactor, 0.62, uSnowAmount * 0.55);`
         );
