@@ -261,18 +261,18 @@ def make_empty(name, parent=None, loc=(0, 0, 0)):
 # ============================================================
 def build_mii_avatar():
     clear()
-    m_skin = make_mat("Mii_Mat_Skin", (0.94, 0.75, 0.60), roughness=0.46, sheen=0.18)
-    m_hair = make_mat("Mii_Mat_Hair", (0.24, 0.14, 0.08), roughness=0.44, coat=0.22)
-    m_iris = make_mat("Mii_Mat_Iris", (0.18, 0.48, 0.82), roughness=0.10, coat=0.90)
-    m_top = make_mat("Mii_Mat_Top", (0.20, 0.62, 0.48), roughness=0.66, sheen=0.42)
-    m_bottom = make_mat("Mii_Mat_Bottom", (0.21, 0.25, 0.35), roughness=0.72, sheen=0.25)
-    m_shoes = make_mat("Mii_Mat_Shoes", (0.35, 0.20, 0.11), roughness=0.54)
-    m_accent = make_mat("Mii_Mat_Accent", (0.92, 0.70, 0.24), roughness=0.36, metallic=0.28)
-    m_white = make_mat("Mii_Mat_White", (0.98, 0.98, 0.99), roughness=0.14, coat=0.65)
-    m_dark = make_mat("Mii_Mat_Dark", (0.04, 0.04, 0.05), roughness=0.20)
-    m_mouth = make_mat("Mii_Mat_Mouth", (0.62, 0.17, 0.19), roughness=0.42)
-    m_leather = make_mat("Mii_Mat_Leather", (0.36, 0.21, 0.11), roughness=0.60)
-    m_blush = make_mat("Mii_Mat_Blush", (0.92, 0.48, 0.44), roughness=0.68)
+    m_skin = make_mat("Mii_Mat_Skin", (0.94, 0.75, 0.60), roughness=0.50, sheen=0.22)
+    m_hair = make_mat("Mii_Mat_Hair", (0.24, 0.14, 0.08), roughness=0.64, coat=0.04, sheen=0.26)
+    m_iris = make_mat("Mii_Mat_Iris", (0.18, 0.48, 0.82), roughness=0.08, coat=0.95)
+    m_top = make_mat("Mii_Mat_Top", (0.20, 0.62, 0.48), roughness=0.72, sheen=0.45)
+    m_bottom = make_mat("Mii_Mat_Bottom", (0.21, 0.25, 0.35), roughness=0.76, sheen=0.28)
+    m_shoes = make_mat("Mii_Mat_Shoes", (0.35, 0.20, 0.11), roughness=0.56)
+    m_accent = make_mat("Mii_Mat_Accent", (0.92, 0.70, 0.24), roughness=0.42, metallic=0.24)
+    m_white = make_mat("Mii_Mat_White", (0.98, 0.98, 0.99), roughness=0.14, coat=0.70)
+    m_dark = make_mat("Mii_Mat_Dark", (0.04, 0.04, 0.05), roughness=0.22)
+    m_mouth = make_mat("Mii_Mat_Mouth", (0.62, 0.17, 0.19), roughness=0.46)
+    m_leather = make_mat("Mii_Mat_Leather", (0.36, 0.21, 0.11), roughness=0.64)
+    m_blush = make_mat("Mii_Mat_Blush", (0.92, 0.48, 0.44), roughness=0.78, sheen=0.25)
 
     # Articulated Skeleton Pivots (Blender Z-up, -Y forward -> glTF Y-up, +Z forward)
     root = make_empty("Mii_Root")
@@ -282,15 +282,15 @@ def build_mii_avatar():
 
     # --- PELVIS (tailored hip shorts bridge so legs never show gaps) ---
     bm_pel = bmesh.new()
-    add_uvsphere(bm_pel, (0, 0, -0.03), (0.168, 0.136, 0.105), segs=16, rings=10)
+    add_uvsphere(bm_pel, (0, 0, -0.03), (0.172, 0.138, 0.108), segs=20, rings=12)
     finish_mesh("Mii_Pelvis_Mesh", bm_pel, m_bottom, parent=pelvis)
 
-    # --- NECK (tapered organic cylinder with soft collar seating) ---
+    # --- NECK (tapered organic cylinder smoothly seated inside head jaw & collar) ---
     bm_nk = bmesh.new()
-    add_tube(bm_nk, [Vector((0, 0, 0.26)), Vector((0, 0, 0.36)), Vector((0, 0, 0.48))], [0.088, 0.070, 0.072], segs=12)
+    add_tube(bm_nk, [Vector((0, 0, 0.25)), Vector((0, 0, 0.36)), Vector((0, 0, 0.46)), Vector((0, 0, 0.54))], [0.095, 0.076, 0.074, 0.088], segs=16)
     finish_mesh("Mii_Neck", bm_nk, m_skin, parent=torso)
 
-    # --- OUTFIT 1: TAILORED EXPLORER TUNIC (+ V-collar, lacing, stitched hem, belt buckle, hip pouch!) ---
+    # --- OUTFIT 1: TAILORED EXPLORER TUNIC (+ clean V-collar, lacing, stitched hem, belt buckle, hip pouch!) ---
     bm_tu_top = bmesh.new()
     add_tube(bm_tu_top, [
         Vector((0, 0, -0.19)),
@@ -298,26 +298,26 @@ def build_mii_avatar():
         Vector((0, 0, 0.14)),
         Vector((0, 0, 0.27)),
         Vector((0, 0, 0.34)),
-    ], [(0.248, 0.184), (0.216, 0.164), (0.228, 0.172), (0.232, 0.170), (0.148, 0.118)], segs=20)
-    # Soft chest contour & collar wrap
-    add_ellipsoid(bm_tu_top, (0, -0.018, 0.15), (0.205, 0.156, 0.145), subdiv=2)
-    add_ellipsoid(bm_tu_top, (0, 0, 0.32), (0.156, 0.130, 0.042), subdiv=2)
+    ], [(0.248, 0.184), (0.216, 0.164), (0.228, 0.172), (0.236, 0.174), (0.148, 0.120)], segs=24)
+    # Soft chest contour & rolled collar wrap
+    add_ellipsoid(bm_tu_top, (0, -0.018, 0.15), (0.208, 0.158, 0.148), subdiv=3)
+    add_ellipsoid(bm_tu_top, (0, 0, 0.32), (0.160, 0.134, 0.046), subdiv=2)
 
     bm_tu_acc = bmesh.new()
-    # V-neck collar lapel trim + hem border + lacing cord
+    # V-neck collar lapel trim tucked cleanly along chest curve (zero poking nibs!)
     add_tube(bm_tu_acc, [
-        Vector((-0.112, -0.085, 0.328)),
-        Vector((-0.068, -0.162, 0.262)),
-        Vector((0.0, -0.182, 0.188)),
-        Vector((0.068, -0.162, 0.262)),
-        Vector((0.112, -0.085, 0.328)),
-    ], [0.022, 0.023, 0.024, 0.023, 0.022], segs=8)
-    add_tube(bm_tu_acc, [Vector((0, 0, -0.195)), Vector((0, 0, -0.152))], [(0.252, 0.188), (0.244, 0.182)], segs=20)
-    for lz in (0.13, 0.175, 0.22):
-        add_box(bm_tu_acc, (0, -0.182, lz), (0.046, 0.012, 0.008), bevel=0.002, segs=1)
+        Vector((-0.092, -0.105, 0.305)),
+        Vector((-0.062, -0.160, 0.245)),
+        Vector((0.0, -0.180, 0.182)),
+        Vector((0.062, -0.160, 0.245)),
+        Vector((0.092, -0.105, 0.305)),
+    ], [0.016, 0.019, 0.020, 0.019, 0.016], segs=8)
+    add_tube(bm_tu_acc, [Vector((0, 0, -0.195)), Vector((0, 0, -0.154))], [(0.252, 0.188), (0.245, 0.183)], segs=24)
+    for lz in (0.125, 0.170, 0.215):
+        add_box(bm_tu_acc, (0, -0.180, lz), (0.046, 0.012, 0.008), bevel=0.002, segs=1)
     # Cross-body belt & beveled gold buckle
     bm_tu_lth = bmesh.new()
-    add_tube(bm_tu_lth, [Vector((0, 0, -0.085)), Vector((0, 0, -0.025))], [(0.224, 0.170), (0.222, 0.168)], segs=20)
+    add_tube(bm_tu_lth, [Vector((0, 0, -0.085)), Vector((0, 0, -0.025))], [(0.224, 0.170), (0.222, 0.168)], segs=24)
     add_box(bm_tu_lth, (0.225, -0.05, -0.08), (0.078, 0.105, 0.11), rot=(0.08, -0.15, 0), bevel=0.018, segs=2)  # pouch!
     add_box(bm_tu_lth, (0.230, -0.05, -0.028), (0.082, 0.110, 0.028), rot=(0.08, -0.15, 0), bevel=0.010, segs=1)
     add_box(bm_tu_acc, (0, -0.174, -0.055), (0.086, 0.028, 0.074), bevel=0.010, segs=2)  # buckle
@@ -396,17 +396,17 @@ def build_mii_avatar():
         return Vector((p.x * jaw * cheeks, p.y, p.z))
 
     bm_hr = bmesh.new()
-    add_uvsphere(bm_hr, (0, 0, 0.07), (0.292, 0.268, 0.272), segs=24, rings=16, warp_fn=warp_round)
+    add_uvsphere(bm_hr, (0, 0, 0.07), (0.292, 0.268, 0.272), segs=30, rings=20, warp_fn=warp_round)
     finish_mesh("Mii_Head_Round", bm_hr, m_skin, parent=head)
 
     bm_ho = bmesh.new()
-    add_uvsphere(bm_ho, (0, 0, 0.08), (0.268, 0.258, 0.302), segs=24, rings=16, warp_fn=warp_oval)
+    add_uvsphere(bm_ho, (0, 0, 0.08), (0.268, 0.258, 0.302), segs=30, rings=20, warp_fn=warp_oval)
     finish_mesh("Mii_Head_Oval", bm_ho, m_skin, parent=head)
 
-    # Soft rosy cheek blush patches (subtle expressive Nintendo/Pixar warmth!)
+    # Soft rosy cheek blush patches tucked seamlessly along cheek contour
     bm_ch = bmesh.new()
     for s in (-1, 1):
-        add_ellipsoid(bm_ch, (s * 0.148, -0.220, -0.008), (0.046, 0.012, 0.025), rot=(0, s * -0.18, s * -0.45), subdiv=2)
+        add_ellipsoid(bm_ch, (s * 0.144, -0.214, -0.008), (0.044, 0.007, 0.022), rot=(0, s * -0.14, s * -0.48), subdiv=2)
     finish_mesh("Mii_Cheeks", bm_ch, m_blush, parent=head)
 
     # Sculpted ears with inner cup pocket
@@ -419,17 +419,17 @@ def build_mii_avatar():
     # --- 5 SCULPTED LAYERED HAIRSTYLES (real tapered ribbons & locks, ZERO spaced marbles!) ---
     # 1. Spiky (hero swept-back layered spikes!)
     bm_h1 = bmesh.new()
-    add_uvsphere(bm_h1, (0, 0.032, 0.172), (0.304, 0.278, 0.236), segs=22, rings=14)
+    add_uvsphere(bm_h1, (0, 0.032, 0.172), (0.306, 0.280, 0.238), segs=26, rings=16)
     spiky_locks = [
         # Crown hero spikes
-        [(0, -0.08, 0.28), (0, -0.16, 0.38), (0, -0.22, 0.45)],
-        [(-0.11, -0.08, 0.27), (-0.18, -0.14, 0.36), (-0.24, -0.19, 0.42)],
-        [(0.11, -0.08, 0.27), (0.18, -0.14, 0.36), (0.24, -0.19, 0.42)],
-        [(-0.19, 0.02, 0.26), (-0.29, 0.02, 0.33), (-0.36, 0.04, 0.36)],
-        [(0.19, 0.02, 0.26), (0.29, 0.02, 0.33), (0.36, 0.04, 0.36)],
-        [(0, 0.08, 0.30), (0, 0.12, 0.41), (0, 0.17, 0.47)],
-        [(-0.12, 0.12, 0.27), (-0.18, 0.20, 0.35), (-0.24, 0.25, 0.38)],
-        [(0.12, 0.12, 0.27), (0.18, 0.20, 0.35), (0.24, 0.25, 0.38)],
+        [(0, -0.08, 0.28), (0, -0.16, 0.37), (0, -0.22, 0.43)],
+        [(-0.11, -0.08, 0.27), (-0.18, -0.14, 0.35), (-0.24, -0.19, 0.40)],
+        [(0.11, -0.08, 0.27), (0.18, -0.14, 0.35), (0.24, -0.19, 0.40)],
+        [(-0.19, 0.02, 0.26), (-0.29, 0.02, 0.32), (-0.35, 0.04, 0.35)],
+        [(0.19, 0.02, 0.26), (0.29, 0.02, 0.32), (0.35, 0.04, 0.35)],
+        [(0, 0.08, 0.30), (0, 0.12, 0.40), (0, 0.17, 0.45)],
+        [(-0.12, 0.12, 0.27), (-0.18, 0.20, 0.34), (-0.24, 0.25, 0.37)],
+        [(0.12, 0.12, 0.27), (0.18, 0.20, 0.34), (0.24, 0.25, 0.37)],
         # Back nape feathering
         [(0, 0.21, 0.19), (0, 0.31, 0.14), (0, 0.35, 0.05)],
         [(-0.15, 0.18, 0.16), (-0.24, 0.27, 0.11), (-0.28, 0.29, 0.02)],
@@ -440,7 +440,7 @@ def build_mii_avatar():
         [(0.14, -0.17, 0.24), (0.19, -0.23, 0.17), (0.22, -0.23, 0.11)],
     ]
     for pts in spiky_locks:
-        add_lock(bm_h1, pts, [0.095, 0.068, 0.018], [0.064, 0.044, 0.012], segs=7)
+        add_lock(bm_h1, pts, [0.100, 0.072, 0.026], [0.068, 0.048, 0.018], segs=8)
     finish_mesh("Mii_Hair_Spiky", bm_h1, m_hair, parent=head)
 
     # 2. Sleek Layered Bob
@@ -682,14 +682,18 @@ def build_mii_avatar():
         bm_sh_p = bmesh.new()
         add_ellipsoid(bm_sh_p, (0, 0, 0.0), (0.074, 0.074, 0.074), subdiv=2)
         add_tube(bm_sh_p, [Vector((0, 0, 0.0)), Vector((0, 0, -0.19))], [0.074, 0.068], segs=12)
-        # Rolled cuff collar + detailed explorer boot + rubber sole!
+        # Rolled cuff collar + detailed explorer boot + crossed laces + rubber sole!
         bm_sh_b = bmesh.new()
-        add_tube(bm_sh_b, [Vector((0, 0, -0.17)), Vector((0, 0, -0.215))], [0.080, 0.082], segs=12)  # boot collar
-        add_tube(bm_sh_b, [Vector((0, 0, -0.21)), Vector((0, -0.01, -0.295))], [0.076, 0.078], segs=12)
+        add_tube(bm_sh_b, [Vector((0, 0, -0.17)), Vector((0, 0, -0.215))], [0.080, 0.082], segs=14)  # boot collar
+        add_tube(bm_sh_b, [Vector((0, 0, -0.21)), Vector((0, -0.01, -0.295))], [0.076, 0.078], segs=14)
         add_ellipsoid(bm_sh_b, (0, -0.075, -0.295), (0.090, 0.148, 0.072), subdiv=2)  # rounded toe box
+        bm_sh_la = bmesh.new()
+        for lz, ly in [(-0.228, -0.082), (-0.252, -0.095), (-0.274, -0.106)]:
+            add_box(bm_sh_la, (0, ly, lz), (0.068, 0.016, 0.011), rot=(0, 0.25, 0), bevel=0.003, segs=1)
+            add_box(bm_sh_la, (0, ly, lz), (0.068, 0.016, 0.011), rot=(0, -0.25, 0), bevel=0.003, segs=1)
         bm_sh_so = bmesh.new()
         add_ellipsoid(bm_sh_so, (0, -0.068, -0.342), (0.095, 0.155, 0.025), subdiv=2)  # thick sole
-        assign_multi_mesh(f"Mii_Shin_{side}_Mesh", [(bm_sh_p, m_bottom), (bm_sh_b, m_shoes), (bm_sh_so, m_dark)], parent=shin)
+        assign_multi_mesh(f"Mii_Shin_{side}_Mesh", [(bm_sh_p, m_bottom), (bm_sh_b, m_shoes), (bm_sh_la, m_accent), (bm_sh_so, m_dark)], parent=shin)
 
     export_glb(os.path.join(OUT_MODELS, "mii_avatar.glb"))
     render_mii_verification_sheets()

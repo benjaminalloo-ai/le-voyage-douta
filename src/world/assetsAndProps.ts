@@ -10,6 +10,8 @@ import {
   BRIDGES,
   POINTS_OF_INTEREST,
   WATER_Y_LOW,
+  ISLANDS,
+  OASIS_CENTER,
 } from './terrainMath';
 import { seededRng, fbm2D } from '../core/noise';
 import type { ColliderCircle, QualityPreset, WorldState } from '../core/types';
@@ -309,6 +311,19 @@ export class WorldAssets {
       'sakura_tree',
       'bamboo_grove',
       'mountain_cedar',
+      // V11 Activity-Faithful PBR Buildings, Construction Scaffold & Biome Flora (12)
+      'house_town_center',
+      'house_lumber',
+      'house_quarry',
+      'house_herbalist',
+      'house_fisher',
+      'house_guard',
+      'house_scaffold',
+      'cactus_saguaro',
+      'desert_palm',
+      'desert_rock',
+      'snow_pine',
+      'seashell_cluster',
     ];
 
     const loaded = this.modelLibrary;
@@ -826,10 +841,10 @@ export class WorldAssets {
       this.colliders.push({ x: cx, z: cz, r: 0.42 * s });
     }
 
-    // Procedural dense forest & riverbank ecosystems across 1 km²
+    // Procedural dense forest & riverbank ecosystems across central valley (kept out of new outer biomes!)
     for (let i = 0; i < 3100; i++) {
-      const x = (rng() * 2 - 1) * (WORLD_HALF - 42);
-      const z = (rng() * 2 - 1) * (WORLD_HALF - 42);
+      const x = (rng() * 2 - 1) * 420;
+      const z = (rng() * 2 - 1) * 420;
       const y = getTerrainHeight(x, z);
       const wY = getWaterSurfaceHeight(x, z);
       if (wY !== null && y < wY + 0.55) continue;
@@ -838,6 +853,7 @@ export class WorldAssets {
       if (!isClear(x, z, 8.2)) continue;
 
       const biome = getBiome(x, z);
+      if (biome === 'desert' || biome === 'ocean' || biome === 'beach' || biome === 'snow_mountain') continue;
       const grove = fbm2D(x * 0.015, z * 0.015, 2, 707);
 
       if (biome === 'meadow' && grove < 0.62) continue;
@@ -891,14 +907,14 @@ export class WorldAssets {
 
     // Lush understory: berry bushes, bushes, boulders, river pebbles, reeds, ferns, stumps, logs, mushrooms & chanterelles!
     for (let i = 0; i < 4200; i++) {
-      const x = (rng() * 2 - 1) * (WORLD_HALF - 55);
-      const z = (rng() * 2 - 1) * (WORLD_HALF - 55);
+      const x = (rng() * 2 - 1) * 420;
+      const z = (rng() * 2 - 1) * 420;
       const y = getTerrainHeight(x, z);
       const wY = getWaterSurfaceHeight(x, z);
       const [, ny] = getTerrainNormal(x, z);
 
-      // Shoreline reeds & wet river pebbles hugging water edge!
-      if (wY !== null) {
+      // Shoreline reeds & wet river pebbles hugging fresh water edge only!
+      if (wY !== null && wY > 0.5) {
         const depth = wY - y;
         if (depth > -0.45 && depth < 0.60) {
           dummy.position.set(x, y - 0.08, z);
@@ -919,6 +935,7 @@ export class WorldAssets {
 
       if (getPathFactor(x, z) > 0.34) continue;
       const biome = getBiome(x, z);
+      if (biome === 'desert' || biome === 'ocean' || biome === 'beach' || biome === 'snow_mountain') continue;
       const roll = rng();
       dummy.position.set(x, y - 0.08, z);
       dummy.rotation.set((rng() - 0.5) * 0.14, rng() * Math.PI * 2, (rng() - 0.5) * 0.14);
@@ -1203,8 +1220,12 @@ export class WorldAssets {
     this.buildWaterLilies(loaded, rng);
 
     // 8. V7 Poly Haven CC0 photogrammetry pack (16) + Sakura, Bamboo & Mountain Cedar (3)!
-    onProgress(94, 'Enrichissement Poly Haven CC0 (sakuras, bambous, fougères, roches)…');
+    onProgress(90, 'Enrichissement Poly Haven CC0 (sakuras, bambous, fougères, roches)…');
     this.populateV7Nature(loaded, rng);
+
+    // 9. V11 Multi-Biome Ecosystems: Desert & Oasis, Beaches & 3 Tropical Islands, Snow Mountains!
+    onProgress(96, 'Écosystèmes du désert, plages, îles et cimes enneigées…');
+    this.populateV11Biomes(loaded, rng);
 
     onProgress(100, 'Prêt pour le voyage !');
   }
@@ -1431,8 +1452,8 @@ export class WorldAssets {
       let attempts = 0;
       while (placed < cfg.target && attempts < cfg.target * 8) {
         attempts++;
-        const x = (rng() * 2 - 1) * (WORLD_HALF - 46);
-        const z = (rng() * 2 - 1) * (WORLD_HALF - 46);
+        const x = (rng() * 2 - 1) * 430;
+        const z = (rng() * 2 - 1) * 430;
         // Keep spawn clearing framed cleanly without blocking Start Menu camera
         if (Math.hypot(x, z - 32) < 16) continue;
         if (!isDryAndOffPath(x, z, 0.42, 0.36, cfg.minNy ?? 0.74)) continue;
@@ -1505,6 +1526,164 @@ export class WorldAssets {
     }
   }
 
+  private populateV11Biomes(loaded: Map<string, MeshPart[]>, rng: () => number): void {
+    const dummy = new THREE.Object3D();
+    const buckets = new Map<string, THREE.Matrix4[]>();
+    const addM = (
+      key: string,
+      x: number,
+      z: number,
+      sc: number,
+      ry: number,
+      yOff = -0.08,
+      colR = 0,
+      harvestRes?: ResourceId
+    ) => {
+      const y = getTerrainHeight(x, z);
+      dummy.position.set(x, y + yOff, z);
+      dummy.rotation.set(0, ry, 0);
+      dummy.scale.setScalar(sc);
+      dummy.updateMatrix();
+      let list = buckets.get(key);
+      if (!list) {
+        list = [];
+        buckets.set(key, list);
+      }
+      list.push(dummy.matrix.clone());
+      if (colR > 0) this.colliders.push({ x, z, r: colR * sc });
+      if (harvestRes) {
+        this.harvestNodes.push({
+          id: `v11_${key}_${list.length}`,
+          resource: harvestRes,
+          x,
+          y,
+          z,
+          baseQty: harvestRes === 'wood' ? 3 : 2,
+          cooldownUntil: 0,
+        });
+      }
+    };
+
+    // 1. Desert Oasis Palms + Cacti + Sandstone Mesa Rocks (East: x > 220, -250 < z < 230)
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + rng() * 0.25;
+      const r = OASIS_CENTER.radius * (0.95 + rng() * 0.55);
+      const px = OASIS_CENTER.x + Math.cos(a) * r;
+      const pz = OASIS_CENTER.z + Math.sin(a) * r;
+      if (getTerrainHeight(px, pz) < 6.4) continue;
+      addM('desert_palm', px, pz, 0.9 + rng() * 0.45, rng() * Math.PI * 2, -0.18, 0.42, i % 3 === 0 ? 'wood' : undefined);
+    }
+
+    let placedCacti = 0;
+    let placedDRocks = 0;
+    for (let i = 0; i < 1200 && (placedCacti < 135 || placedDRocks < 88); i++) {
+      const x = 225 + rng() * 480;
+      const z = -235 + rng() * 465;
+      if (Math.hypot(x - OASIS_CENTER.x, z - OASIS_CENTER.z) < OASIS_CENTER.radius + 10) continue;
+      const b = getBiome(x, z);
+      if (b !== 'desert') continue;
+      const [, ny] = getTerrainNormal(x, z);
+      if (ny < 0.78) continue;
+      if (rng() < 0.62 && placedCacti < 135) {
+        addM('cactus_saguaro', x, z, 0.8 + rng() * 0.75, rng() * Math.PI * 2, -0.12, 0.36, placedCacti % 4 === 0 ? 'plant' : undefined);
+        placedCacti++;
+      } else if (placedDRocks < 88) {
+        addM('desert_rock', x, z, 0.85 + rng() * 1.45, rng() * Math.PI * 2, -0.34, 1.35, placedDRocks % 2 === 0 ? 'stone' : 'flint');
+        placedDRocks++;
+      }
+    }
+
+    // 2. Beaches & 3 Tropical Islands (Palms, Shells & Starfish!)
+    for (const isl of ISLANDS) {
+      for (let i = 0; i < 18; i++) {
+        const a = rng() * Math.PI * 2;
+        const r = isl.radius * (0.14 + rng() * 0.68);
+        const px = isl.x + Math.cos(a) * r;
+        const pz = isl.z + Math.sin(a) * r;
+        if (getTerrainHeight(px, pz) < 1.1) continue;
+        addM('desert_palm', px, pz, 0.88 + rng() * 0.48, rng() * Math.PI * 2, -0.16, 0.42, i % 4 === 0 ? 'wood' : undefined);
+      }
+      for (let i = 0; i < 14; i++) {
+        const a = rng() * Math.PI * 2;
+        const r = isl.radius * (0.55 + rng() * 0.34);
+        const sx = isl.x + Math.cos(a) * r;
+        const sz = isl.z + Math.sin(a) * r;
+        const sy = getTerrainHeight(sx, sz);
+        if (sy < 0.22 || sy > 2.4) continue;
+        addM('seashell_cluster', sx, sz, 0.9 + rng() * 0.7, rng() * Math.PI * 2, -0.02, 0, i % 5 === 0 ? 'flint' : undefined);
+      }
+      // Landmark azure crystal cluster on Treasure Island!
+      if (isl.id === 'treasure_island') {
+        const cy = getTerrainHeight(isl.x, isl.z);
+        this.harvestNodes.push({ id: 'island_treasure_cry', resource: 'crystal', x: isl.x, y: cy, z: isl.z, baseQty: 4, cooldownUntil: 0 });
+        const cp = loaded.get('crystal_node');
+        if (cp) {
+          const cg = new THREE.Group();
+          cg.position.set(isl.x, cy - 0.12, isl.z);
+          cg.scale.setScalar(1.35);
+          for (const p of cp) cg.add(new THREE.Mesh(p.geometry, p.material));
+          this.group.add(cg);
+        }
+      }
+    }
+
+    let beachPalms = 0;
+    let beachShells = 0;
+    for (let i = 0; i < 1600 && (beachPalms < 95 || beachShells < 110); i++) {
+      const x = (rng() * 2 - 1) * (WORLD_HALF - 60);
+      const z = (rng() * 2 - 1) * (WORLD_HALF - 60);
+      if (getBiome(x, z) !== 'beach') continue;
+      const y = getTerrainHeight(x, z);
+      if (y < 0.35 || y > 4.6) continue;
+      if (rng() < 0.45 && beachPalms < 95 && y > 1.2) {
+        addM('desert_palm', x, z, 0.85 + rng() * 0.50, rng() * Math.PI * 2, -0.16, 0.42, beachPalms % 4 === 0 ? 'wood' : undefined);
+        beachPalms++;
+      } else if (beachShells < 110 && y < 2.6) {
+        addM('seashell_cluster', x, z, 0.8 + rng() * 0.75, rng() * Math.PI * 2, -0.02, 0);
+        beachShells++;
+      }
+    }
+
+    // 3. Snow Mountains (North: z < -250): Snow-Laden Alpine Pines & Crystal/Flint Outcrops
+    let snowPines = 0;
+    let snowRocks = 0;
+    for (let i = 0; i < 1600 && (snowPines < 185 || snowRocks < 55); i++) {
+      const x = (rng() * 2 - 1) * 620;
+      const z = -255 - rng() * 440;
+      const b = getBiome(x, z);
+      if (b !== 'snow_mountain') continue;
+      const y = getTerrainHeight(x, z);
+      const [, ny] = getTerrainNormal(x, z);
+      if (ny < 0.68) continue;
+      if (rng() < 0.78 && snowPines < 185 && y < 68) {
+        addM('snow_pine', x, z, 0.92 + rng() * 0.72, rng() * Math.PI * 2, -0.22, 0.55, snowPines % 5 === 0 ? 'wood' : undefined);
+        snowPines++;
+      } else if (snowRocks < 55) {
+        addM('ph_rock_layered', x, z, 0.85 + rng() * 1.15, rng() * Math.PI * 2, -0.35, 1.0, snowRocks % 2 === 0 ? 'crystal' : 'stone');
+        snowRocks++;
+      }
+    }
+
+    const microKeys = new Set(['seashell_cluster']);
+    const treeKeys = new Set(['cactus_saguaro', 'desert_palm', 'desert_rock', 'snow_pine', 'ph_rock_layered']);
+    for (const [key, mats] of buckets.entries()) {
+      if (mats.length === 0) continue;
+      const parts = loaded.get(key);
+      if (!parts) continue;
+      const tier: 'decor' | 'micro' | 'tree' = microKeys.has(key) ? 'micro' : treeKeys.has(key) ? 'tree' : 'decor';
+      for (const p of parts) {
+        const im = new THREE.InstancedMesh(p.geometry, p.material, mats.length);
+        for (let i = 0; i < mats.length; i++) im.setMatrixAt(i, mats[i]);
+        im.instanceMatrix.needsUpdate = true;
+        im.castShadow = !microKeys.has(key) && !p.isFoliage;
+        im.receiveShadow = true;
+        im.computeBoundingSphere();
+        this.group.add(im);
+        this.scaledScatterMeshes.push({ mesh: im, maxCount: mats.length, tier });
+      }
+    }
+  }
+
   private buildGrassAndFlowers(loaded: Map<string, MeshPart[]>, quality: QualityPreset, rng: () => number): void {
     const dummy = new THREE.Object3D();
 
@@ -1545,6 +1724,7 @@ export class WorldAssets {
         const [, ny] = getTerrainNormal(x, z);
         if (ny < 0.78) continue;
         const b = getBiome(x, z);
+        if (b === 'desert' || b === 'ocean' || b === 'beach' || b === 'snow_mountain') continue;
 
         dummy.position.set(x, y - 0.04, z);
         dummy.rotation.set(0, rng() * Math.PI * 2, 0);

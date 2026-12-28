@@ -1,8 +1,26 @@
 export type SeasonId = 'spring' | 'summer' | 'autumn' | 'winter';
 export type WeatherId = 'clear' | 'breeze' | 'fog' | 'rain';
 export type QualityId = 'eco_plus' | 'eco' | 'balanced' | 'ultra';
-export type BiomeId = 'highland' | 'forest' | 'meadow' | 'bank';
+export type BiomeId = 'highland' | 'forest' | 'meadow' | 'bank' | 'desert' | 'beach' | 'ocean' | 'snow_mountain';
 export type CameraPresetId = 'close' | 'balanced' | 'far' | 'cinematic' | 'first_person';
+
+export interface TeamColorDef {
+  id: string;
+  name: string;
+  hex: string;
+  hexNum: number;
+}
+
+export const TEAM_COLORS: TeamColorDef[] = [
+  { id: 'emerald', name: 'Émeraude', hex: '#28b88a', hexNum: 0x28b88a },
+  { id: 'azure', name: 'Azur', hex: '#3c8ee8', hexNum: 0x3c8ee8 },
+  { id: 'gold', name: 'Or', hex: '#e5a938', hexNum: 0xe5a938 },
+  { id: 'coral', name: 'Corail', hex: '#eb5b66', hexNum: 0xeb5b66 },
+  { id: 'violet', name: 'Violet', hex: '#945ee8', hexNum: 0x945ee8 },
+  { id: 'cyan', name: 'Turquoise', hex: '#22c4c4', hexNum: 0x22c4c4 },
+  { id: 'amber', name: 'Ambre', hex: '#eb7b2e', hexNum: 0xeb7b2e },
+  { id: 'ruby', name: 'Rubis', hex: '#c93654', hexNum: 0xc93654 },
+];
 
 export interface CameraPresetConfig {
   label: string;
@@ -31,6 +49,7 @@ export interface WorldState {
   autoSeason: boolean;
   weather: WeatherId;
   quality: QualityId;
+  teamColor: string;
   cameraPreset: CameraPresetId;
   dofEnabled: boolean;
   dofStrength: number; // 0..1.5
@@ -60,7 +79,7 @@ export interface PointOfInterest {
   x: number;
   z: number;
   radius: number;
-  category: 'cascade' | 'forest' | 'water' | 'meadow' | 'vista' | 'ruin' | 'camp';
+  category: 'cascade' | 'forest' | 'water' | 'meadow' | 'vista' | 'ruin' | 'camp' | 'desert' | 'beach' | 'snow' | 'island';
 }
 
 export interface SpeciesEntry {

@@ -32,6 +32,10 @@ export interface PlacedBuildingRecord {
   x: number;
   z: number;
   rotY: number;
+  level?: number;
+  buildProgress?: number;
+  hp?: number;
+  maxHp?: number;
 }
 
 export interface HarvestEventResult {
@@ -378,13 +382,82 @@ export class CraftingSystem {
     return { leveledUp: tLvl.leveledUp, newLevel: tLvl.newLevel, playerLeveledUp: pLvl };
   }
 
+  public getBuildingMaxHp(rec: PlacedBuildingRecord): number {
+    const base = RECIPE_MAP[rec.recipeId]?.maxHp ?? 200;
+    const lvl = rec.level ?? 1;
+    return Math.round(base * (1 + (lvl - 1) * 0.55));
+  }
+
+  public getTownCenter(): PlacedBuildingRecord | undefined {
+    return this.buildings.find((b) => RECIPE_MAP[b.recipeId]?.isTownCenter);
+  }
+
+  public getUpgradeCost(rec: PlacedBuildingRecord): Partial<Record<ResourceId, number>> | null {
+    const recipe = RECIPE_MAP[rec.recipeId];
+    const lvl = rec.level ?? 1;
+    if (!recipe?.upgradeCost || lvl >= 3) return null;
+    const mult = lvl === 1 ? 1 : 2;
+    const out: Partial<Record<ResourceId, number>> = {};
+    for (const [k, v] of Object.entries(recipe.upgradeCost)) {
+      out[k as ResourceId] = Math.round((v || 0) * mult);
+    }
+    return out;
+  }
+
+  public canUpgradeBuilding(uid: string): { ok: boolean; reason?: string; cost?: Partial<Record<ResourceId, number>> } {
+    const rec = this.buildings.find((b) => b.uid === uid);
+    if (!rec) return { ok: false, reason: 'Introuvable' };
+    if ((rec.buildProgress ?? 1) < 1) return { ok: false, reason: 'En construction' };
+    if ((rec.level ?? 1) >= 3) return { ok: false, reason: 'Niveau max (3)' };
+    const cost = this.getUpgradeCost(rec);
+    if (!cost) return { ok: false, reason: 'Non améliorable' };
+    if (!this.canSpendCost(cost)) return { ok: false, reason: 'Ressources insuffisantes', cost };
+    return { ok: true, cost };
+  }
+
+  public upgradeBuilding(uid: string): PlacedBuildingRecord | null {
+    const check = this.canUpgradeBuilding(uid);
+    if (!check.ok || !check.cost) return null;
+    const rec = this.buildings.find((b) => b.uid === uid)!;
+    this.spendCost(check.cost);
+    rec.level = (rec.level ?? 1) + 1;
+    rec.buildProgress = 0; // triggers upgrade scaffolding animation!
+    rec.maxHp = this.getBuildingMaxHp(rec);
+    rec.hp = rec.maxHp;
+    const recipe = RECIPE_MAP[rec.recipeId];
+    if (recipe) this.gainXp(recipe.trade, 65 * rec.level);
+    this.gainPlayerXp(45 * rec.level);
+    this.save();
+    return rec;
+  }
+
+  public damageBuilding(uid: string, rawDmg: number): { destroyed: boolean; rec: PlacedBuildingRecord | null; isTownCenter: boolean } {
+    const rec = this.buildings.find((b) => b.uid === uid);
+    if (!rec) return { destroyed: false, rec: null, isTownCenter: false };
+    const maxHp = rec.maxHp ?? this.getBuildingMaxHp(rec);
+    rec.maxHp = maxHp;
+    rec.hp = Math.max(0, (rec.hp ?? maxHp) - rawDmg);
+    const isTC = Boolean(RECIPE_MAP[rec.recipeId]?.isTownCenter);
+    if (rec.hp <= 0) {
+      this.buildings = this.buildings.filter((b) => b.uid !== uid);
+      this.save();
+      return { destroyed: true, rec, isTownCenter: isTC };
+    }
+    return { destroyed: false, rec, isTownCenter: isTC };
+  }
+
   public addPlacedBuilding(recipeId: string, x: number, z: number, rotY: number): PlacedBuildingRecord {
+    const baseHp = RECIPE_MAP[recipeId]?.maxHp ?? 200;
     const rec: PlacedBuildingRecord = {
       uid: `b_${Date.now()}_${Math.floor(Math.random() * 9999)}`,
       recipeId,
       x,
       z,
       rotY,
+      level: 1,
+      buildProgress: 0,
+      hp: baseHp,
+      maxHp: baseHp,
     };
     this.buildings.push(rec);
     this.save();

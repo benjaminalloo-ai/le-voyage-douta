@@ -37,6 +37,7 @@ export interface FullGameSave {
     season: SeasonId;
     weather: WeatherId;
     enemyTribes: number;
+    teamColor?: string;
   };
   craft: {
     inventory: Partial<Record<ResourceId, number>>;
@@ -54,6 +55,7 @@ export interface FullGameSave {
   exploration: {
     pois: string[];
     species: string[];
+    fog?: string;
   };
 }
 

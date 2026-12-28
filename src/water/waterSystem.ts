@@ -5,6 +5,9 @@ import {
   WATER_Y_UPPER,
   WATER_Y_MID,
   WATER_Y_LOW,
+  WATER_Y_OASIS,
+  WATER_Y_OCEAN,
+  OASIS_CENTER,
   WATERFALLS,
   type WaterfallSpec,
 } from '../world/terrainMath';
@@ -140,7 +143,13 @@ export class WaterSystem {
       // Middle emerald river flowing E toward Fern Cascade
       { cx: 36, cz: -76, w: 196, d: 124, y: WATER_Y_MID, flow: new THREE.Vector2(0.88, 0.42) },
       // Lower Crystal Meadow Lake & valley river flowing gently SW
-      { cx: -40, cz: 165, w: 560, d: 400, y: WATER_Y_LOW, flow: new THREE.Vector2(-0.55, 0.55) },
+      { cx: -40, cz: 132, w: 560, d: 290, y: WATER_Y_LOW, flow: new THREE.Vector2(-0.55, 0.55) },
+      // Desert Oasis pond
+      { cx: OASIS_CENTER.x, cz: OASIS_CENTER.z, w: 96, d: 96, y: WATER_Y_OASIS, flow: new THREE.Vector2(0.25, 0.1) },
+      // South Ocean (catches river mouth & surrounds palm/treasure islands)
+      { cx: 0, cz: 536, w: 1620, d: 532, y: WATER_Y_OCEAN, flow: new THREE.Vector2(0.35, -0.82) },
+      // West Ocean (surrounds coral island without touching interior Meadow Lake)
+      { cx: -556, cz: -10, w: 492, d: 620, y: WATER_Y_OCEAN, flow: new THREE.Vector2(0.85, 0.25) },
     ];
 
     for (const p of planes) {
@@ -265,10 +274,11 @@ export class WaterSystem {
               caustics = pow(texture2D(uCausticsMap, cUvA).r, 1.5);
             }
 
-            // Beer-Lambert optical absorption: crystal aquamarine shallows -> rich emerald -> deep alpine sapphire
-            vec3 shallowCol = mix(vec3(0.20, 0.76, 0.70), vec3(0.58, 0.82, 0.90), uSnowAmount * 0.65);
-            vec3 midCol     = mix(vec3(0.05, 0.46, 0.54), vec3(0.28, 0.56, 0.70), uSnowAmount * 0.60);
-            vec3 deepCol    = mix(vec3(0.02, 0.19, 0.34), vec3(0.14, 0.31, 0.46), uSnowAmount * 0.55);
+            // Beer-Lambert optical absorption: turquoise ocean around islands vs emerald forest rivers
+            float isOcean = 1.0 - step(0.5, uWaterY);
+            vec3 shallowCol = mix(mix(vec3(0.20, 0.76, 0.70), vec3(0.16, 0.86, 0.84), isOcean), vec3(0.58, 0.82, 0.90), uSnowAmount * 0.65);
+            vec3 midCol     = mix(mix(vec3(0.05, 0.46, 0.54), vec3(0.04, 0.44, 0.72), isOcean), vec3(0.28, 0.56, 0.70), uSnowAmount * 0.60);
+            vec3 deepCol    = mix(mix(vec3(0.02, 0.19, 0.34), vec3(0.02, 0.16, 0.42), isOcean), vec3(0.14, 0.31, 0.46), uSnowAmount * 0.55);
 
             vec3 absorb = exp(-vec3(0.75, 0.34, 0.24) * depth);
             vec3 waterCol = mix(deepCol, mix(shallowCol, midCol, smoothstep(0.0, 1.8, depth)), clamp(absorb.g * 0.95, 0.0, 1.0));

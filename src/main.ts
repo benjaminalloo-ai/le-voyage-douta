@@ -23,6 +23,7 @@ import { BuildPlacementManager } from './world/buildPlacement';
 import { PlayerController } from './player/playerController';
 import { SoundEngine } from './gameplay/audio';
 import { ExplorationSystem } from './gameplay/exploration';
+import { FogOfWarSystem } from './gameplay/fogOfWar';
 import { CraftingSystem, type PlacedBuildingRecord } from './gameplay/craftingSystem';
 import { FishingSystem } from './gameplay/fishing';
 import { TribeAndWildlifeSystem, type AnimalKind, type TargetableInfo } from './gameplay/tribeAndWildlife';
@@ -156,6 +157,7 @@ async function bootstrap() {
     leftHanded: prefs.leftHanded ?? false,
     hapticsEnabled: prefs.hapticsEnabled ?? true,
     autoResolution: prefs.autoResolution ?? true,
+    teamColor: '#28b88a',
   };
 
   const scene = new THREE.Scene();
@@ -169,7 +171,7 @@ async function bootstrap() {
   };
 
   const initVp = getViewportSize();
-  const camera = new THREE.PerspectiveCamera(58, initVp.w / initVp.h, 0.2, 1100);
+  const camera = new THREE.PerspectiveCamera(58, initVp.w / initVp.h, 0.2, 1800);
   const postPipeline = new PhotorealPostPipeline(
     renderer,
     scene,
@@ -267,6 +269,7 @@ async function bootstrap() {
 
   const sound = new SoundEngine();
   const exploration = new ExplorationSystem();
+  const fog = new FogOfWarSystem();
   const crafting = new CraftingSystem();
   const fishing = new FishingSystem(scene);
   const tribes = new TribeAndWildlifeSystem(scene);
@@ -274,6 +277,7 @@ async function bootstrap() {
   tribes.setVoxelBlocks(voxelBlocks);
 
   const placement = new BuildPlacementManager((key) => assets.getModelParts(key), assets.colliders);
+  placement.setTeamColor(state.teamColor);
   scene.add(placement.group);
 
   const player = new PlayerController(
@@ -295,6 +299,16 @@ async function bootstrap() {
   let currentHarvestNode: HarvestNode | null = null;
   let currentTarget: TargetableInfo | null = null;
   let currentCrate: PlacedBuildingRecord | null = null;
+  let currentUpgradeBuilding: PlacedBuildingRecord | null = null;
+  let activeHarvest: {
+    node: HarvestNode;
+    elapsed: number;
+    duration: number;
+    pose: 'chop' | 'mine' | 'gather_low';
+    startX: number;
+    startZ: number;
+    hitTimer: number;
+  } | null = null;
   let canCastFishSpot: { x: number; z: number; y: number } | null = null;
   let gameEnded = false;
   let healAccum = 0;
@@ -339,12 +353,16 @@ async function bootstrap() {
         season: state.season,
         weather: state.weather,
         enemyTribes: tribes.totalEnemyTribes || hud.getSelectedEnemyCount(),
+        teamColor: state.teamColor,
       },
       craft: {
         ...crafting.exportSnapshot(),
         blocks: [...voxelBlocks.blocks],
       },
-      exploration: exploration.exportData(),
+      exploration: {
+        ...exploration.exportData(),
+        fog: fog.serialize(),
+      },
     };
     writeSaveSlot(save);
     hud.setSlotsList(listSaveSlots(), activeSlotId);
@@ -377,12 +395,33 @@ async function bootstrap() {
   const spawnVillagersForBuilding = (rec: PlacedBuildingRecord, recipe: CraftRecipe) => {
     if (!recipe.spawnsRole) return;
     const n = recipe.spawnsCount ?? 1;
+    const teamHex = new THREE.Color(state.teamColor).getHex();
     for (let i = 0; i < n; i++) {
       const a = (i / Math.max(1, n)) * Math.PI * 2 + 0.6;
       const vx = rec.x + Math.cos(a) * 3.8;
       const vz = rec.z + Math.sin(a) * 3.8;
-      tribes.spawnVillager(0, recipe.spawnsRole, vx, vz, undefined, rec.uid);
+      tribes.spawnVillager(0, recipe.spawnsRole, vx, vz, teamHex, rec.uid);
     }
+  };
+
+  placement.onDustFx = (pos, color) => {
+    assets.burst(pos, color, 8);
+  };
+  placement.onBuildingCompleted = (uid, recipe, recX, recZ, level) => {
+    sound.playLevelUp();
+    if (level <= 1) {
+      const rec = crafting.buildings.find((b) => b.uid === uid) ?? { uid, recipeId: recipe.id, x: recX, z: recZ, rotY: 0, level: 1, buildProgress: 1 };
+      spawnVillagersForBuilding(rec, recipe);
+      hud.showToast('Construction terminée !', recipe.name, recipe.spawnsRole ? 'Artisan autonome recruté !' : 'Prêt à l’emploi', 3.4);
+    } else {
+      if (recipe.isTownCenter || recipe.id === 'build_guard_post' || recipe.id === 'build_villa') {
+        const teamHex = new THREE.Color(state.teamColor).getHex();
+        tribes.spawnVillager(0, 'guard', recX + 3.4, recZ + 2.8, teamHex, uid);
+      }
+      hud.showToast('Amélioration terminée !', `${recipe.name} Nv.${level}`, 'PV max & rendement augmentés !', 3.4);
+    }
+    if (craftUi.isOpen()) craftUi.render();
+    scheduleAutoSave();
   };
 
   const spawnWorldEntities = (enemyCount: number) => {
@@ -390,9 +429,26 @@ async function bootstrap() {
     tribes.spawnWildlife();
     tribes.spawnEnemyTribes(enemyCount);
     for (const b of crafting.buildings) {
+      if ((b.buildProgress ?? 1) < 1) continue;
       const recipe = RECIPE_MAP[b.recipeId];
       if (recipe?.spawnsRole) spawnVillagersForBuilding(b, recipe);
     }
+  };
+
+  const findNearestUpgradeable = (x: number, z: number, maxDist = 5.6): PlacedBuildingRecord | null => {
+    let best: PlacedBuildingRecord | null = null;
+    let bestD = maxDist;
+    for (const b of crafting.buildings) {
+      if ((b.buildProgress ?? 1) < 1 || (b.level ?? 1) >= 3) continue;
+      const r = RECIPE_MAP[b.recipeId];
+      if (!r?.upgradeCost) continue;
+      const d = Math.hypot(b.x - x, b.z - z);
+      if (d < bestD) {
+        bestD = d;
+        best = b;
+      }
+    }
+    return best;
   };
 
   const findNearestCrate = (x: number, z: number, maxDist = 4.4): PlacedBuildingRecord | null => {
@@ -560,6 +616,9 @@ async function bootstrap() {
         sheep: { label: 'Mouton tondu !', meat: 1, leather: 0, wool: 2, xp: 24 },
         wolf: { label: 'Loup gris vaincu !', meat: 2, leather: 2, flint: 1, xp: 48 },
         bear: { label: 'Ours brun terrassé !', meat: 3, leather: 2, crystal: 1, xp: 95 },
+        camel: { label: 'Dromadaire chassé !', meat: 3, leather: 3, xp: 45 },
+        crab: { label: 'Crabe corail attrapé !', meat: 1, leather: 0, flint: 1, xp: 24 },
+        goat: { label: 'Bouquetin chassé !', meat: 2, leather: 1, wool: 2, xp: 40 },
       };
       tribes.attackTarget(currentTarget, dmg, player.position.x, player.position.z, {
         onHitFx: (hx, hy, hz, col) => assets.burst(new THREE.Vector3(hx, hy, hz), col, 14),
@@ -596,7 +655,7 @@ async function bootstrap() {
           const pLvl = crafting.gainPlayerXp(55);
           sound.playDiscoverChime();
           if (pLvl) notifyPlayerLevelUp(crafting.playerLevel);
-          else hud.showToast('Guerrier vaincu !', '+2 Bois · +1 Silex · +1 Corde · +1 Viande', 'Poursuivez vers le totem rival', 2.8);
+          else hud.showToast('Guerrier vaincu !', '+2 Bois · +1 Silex · +1 Corde · +1 Viande', 'Poursuivez vers le Centre rival', 2.8);
           if (craftUi.isOpen()) craftUi.render();
         },
         onDestroyHq: (tribe) => {
@@ -607,7 +666,7 @@ async function bootstrap() {
           sound.playLevelUp();
           assets.burst(new THREE.Vector3(tribe.hqX, 2.5, tribe.hqZ), tribe.color, 36);
           if (pLvl) notifyPlayerLevelUp(crafting.playerLevel);
-          else hud.showToast('Totem détruit !', `${tribe.name} éliminée !`, `Restantes : ${tribes.getAliveEnemyCount()}`, 4.0);
+          else hud.showToast('Centre détruit !', `${tribe.name} éliminée !`, `Restantes : ${tribes.getAliveEnemyCount()}`, 4.0);
           if (craftUi.isOpen()) craftUi.render();
           checkVictory();
         },
@@ -625,6 +684,26 @@ async function bootstrap() {
       return;
     }
 
+    // 3b. Upgrade nearby completed building (Nv.1 -> 2 -> 3)
+    if (currentUpgradeBuilding) {
+      const check = crafting.canUpgradeBuilding(currentUpgradeBuilding.uid);
+      const rName = RECIPE_MAP[currentUpgradeBuilding.recipeId]?.name ?? 'Bâtiment';
+      if (!check.ok) {
+        hud.showToast('Impossible d’améliorer', rName, check.reason ?? 'Ressources manquantes', 2.4);
+        return;
+      }
+      const upg = crafting.upgradeBuilding(currentUpgradeBuilding.uid);
+      if (upg) {
+        placement.beginUpgrade(upg);
+        sound.playBuild();
+        assets.burst(new THREE.Vector3(upg.x, player.position.y + 1.5, upg.z), '#ffe082', 26);
+        hud.showToast('Amélioration lancée !', `${rName} → Nv.${upg.level}`, 'Échafaudage en place', 3.0);
+        if (craftUi.isOpen()) craftUi.render();
+        scheduleAutoSave();
+      }
+      return;
+    }
+
     // 4. Cast Fishing Rod into river or lake
     const eq = crafting.getEquippedTool();
     if (eq?.def.canFish && canCastFishSpot) {
@@ -634,10 +713,33 @@ async function bootstrap() {
       return;
     }
 
-    // 5. Harvest nearest natural node (wood, stone, flint, berry, plant, mushroom, crystal)
+    // 5. Start 5.0-second animated harvest on nearest natural node!
     if (!currentHarvestNode) return;
+    if (activeHarvest && activeHarvest.node.id === currentHarvestNode.id) return;
     const node = currentHarvestNode;
-    player.rig.triggerSwing();
+    const pose: 'chop' | 'mine' | 'gather_low' =
+      node.resource === 'wood'
+        ? 'chop'
+        : node.resource === 'stone' || node.resource === 'flint' || node.resource === 'crystal'
+          ? 'mine'
+          : 'gather_low';
+    player.yaw = Math.atan2(node.x - player.position.x, node.z - player.position.z);
+    player.rig.workPose = pose;
+    activeHarvest = {
+      node,
+      elapsed: 0,
+      duration: 5.0,
+      pose,
+      startX: player.position.x,
+      startZ: player.position.z,
+      hitTimer: 0.25,
+    };
+    const rd = RESOURCES[node.resource];
+    hud.setHarvestProgress(0, `${rd.name}… 5.0 s`);
+    sound.unlock();
+  };
+
+  const completePlayerHarvest = (node: HarvestNode) => {
     node.cooldownUntil = elapsed + (node.resource === 'crystal' ? 75 : 42);
     const res = crafting.registerHarvest(node.resource, node.baseQty);
     syncHeldTool();
@@ -651,7 +753,7 @@ async function bootstrap() {
             ? 'crystal'
             : 'plant'
     );
-    assets.burst(new THREE.Vector3(node.x, node.y, node.z), def.color, node.resource === 'crystal' ? 24 : 14);
+    assets.burst(new THREE.Vector3(node.x, node.y, node.z), def.color, node.resource === 'crystal' ? 24 : 16);
     if (res.playerLeveledUp) {
       notifyPlayerLevelUp(crafting.playerLevel);
     } else if (res.leveledUp) {
@@ -671,6 +773,8 @@ async function bootstrap() {
     if (craftUi.isOpen()) craftUi.render();
     currentHarvestNode = null;
     assets.setHighlightedNode(null, elapsed);
+    hud.setHarvestProgress(null);
+    player.rig.workPose = 'none';
   };
 
   const applyLoadedSlot = (save: FullGameSave) => {
@@ -687,6 +791,13 @@ async function bootstrap() {
     state.season = save.world.season ?? 'spring';
     state.seasonBlend = SEASON_ORDER.indexOf(state.season);
     state.weather = save.world.weather ?? 'clear';
+    if (save.world.teamColor) {
+      state.teamColor = save.world.teamColor;
+      placement.setTeamColor(state.teamColor);
+      hud.setTeamColorUi(state.teamColor);
+    }
+    fog.deserialize(save.exploration.fog);
+    fog.reveal(save.playerPos.x, save.playerPos.z, 85);
     hud.setSelectedEnemyCount(save.world.enemyTribes ?? 1);
     player.teleport(save.playerPos.x, save.playerPos.z);
     player.yaw = save.playerPos.yaw ?? Math.PI;
@@ -715,6 +826,9 @@ async function bootstrap() {
 
   const restartNewGame = (enemyCount: number) => {
     loadingSlot = true;
+    activeHarvest = null;
+    hud.setHarvestProgress(null);
+    player.rig.workPose = 'none';
     for (const b of [...crafting.buildings]) {
       placement.remove(b.uid);
     }
@@ -722,6 +836,9 @@ async function bootstrap() {
     toggleBlockMode(false);
     crafting.resetForNewGame();
     exploration.reset();
+    fog.clear();
+    fog.reveal(0, 32, 95);
+    placement.setTeamColor(state.teamColor);
     fishing.cancel();
     gameEnded = false;
     const slots = listSaveSlots();
@@ -816,6 +933,11 @@ async function bootstrap() {
       sound.unlock();
       miiCreator.open(activeMiiConfig);
     },
+    onTeamColorChange: (hex) => {
+      state.teamColor = hex;
+      placement.setTeamColor(hex);
+      scheduleAutoSave();
+    },
     onOpenMp: () => {
       sound.unlock();
       mpModal.open();
@@ -906,7 +1028,13 @@ async function bootstrap() {
     onQuickEat: () => quickEatFood(),
     onRestartNewGame: (enemyCount) => restartNewGame(enemyCount),
     onTeleport: (poi: PointOfInterest) => {
-      player.teleport(poi.x, poi.z);
+      if (poi.id === 'desert_oasis') {
+        player.teleport(poi.x - 10, poi.z - 40);
+      } else if (poi.id === 'sunset_beach') {
+        player.teleport(poi.x, poi.z + 6);
+      } else {
+        player.teleport(poi.x + 4.5, poi.z + 4.5);
+      }
       if (exploration.discover(poi)) sound.playDiscoverChime();
       hud.showDiscovery(poi);
     },
@@ -1092,25 +1220,20 @@ async function bootstrap() {
       const pos = placement.ghostPos.clone();
       const rotY = placement.ghostRotY;
       const rec = crafting.addPlacedBuilding(recipe.id, pos.x, pos.z, rotY);
-      placement.instantiate(rec, recipe);
-      spawnVillagersForBuilding(rec, recipe);
+      placement.instantiate(rec, recipe, false);
       mp.broadcast({ type: 'building_place', rec });
       const lvl = crafting.spendAndAward(recipe);
       placement.cancelPlacement();
       sound.playBuild();
-      assets.burst(pos, '#f4c668', 28);
+      assets.burst(pos, '#f4c668', 24);
+      const dur = recipe.buildDuration ?? 8;
       if (lvl.playerLeveledUp) {
         notifyPlayerLevelUp(crafting.playerLevel);
       } else if (lvl.leveledUp) {
         sound.playLevelUp();
-        hud.showToast('Construction & Niveau !', `${TRADE_MAP[recipe.trade].name} Nv.${lvl.newLevel}`, `${recipe.name} ajoutée à votre village`, 3.6);
+        hud.showToast('Chantier lancé & Niveau !', `${TRADE_MAP[recipe.trade].name} Nv.${lvl.newLevel}`, `${recipe.name} (${dur} s)`, 3.6);
       } else {
-        const villagerNote = recipe.spawnsRole
-          ? `+${recipe.spawnsCount ?? 1} villageois autonome recruté !`
-          : recipe.isStorageCrate
-            ? 'Approchez-vous pour déposer vos objets'
-            : 'Sauvegardé dans votre village';
-        hud.showToast('Construit !', recipe.name, villagerNote, 3.2);
+        hud.showToast('Chantier démarré !', `${recipe.name} (${dur} s)`, recipe.spawnsRole ? 'L’artisan arrivera à la fin' : 'Construction progressive', 3.2);
       }
       craftUi.render();
       scheduleAutoSave();
@@ -1118,6 +1241,22 @@ async function bootstrap() {
     onCancelPlace: () => placement.cancelPlacement(),
     onTeleportBuilding: (b) => {
       player.teleport(b.x + 5.5, b.z + 5.5);
+    },
+    onUpgradeBuilding: (b) => {
+      const check = crafting.canUpgradeBuilding(b.uid);
+      const rName = RECIPE_MAP[b.recipeId]?.name ?? 'Bâtiment';
+      if (!check.ok) {
+        hud.showToast('Impossible', rName, check.reason ?? 'Ressources manquantes', 2.4);
+        return;
+      }
+      const upg = crafting.upgradeBuilding(b.uid);
+      if (upg) {
+        placement.beginUpgrade(upg);
+        sound.playBuild();
+        assets.burst(new THREE.Vector3(upg.x, player.position.y + 1.5, upg.z), '#ffe082', 26);
+        hud.showToast('Amélioration !', `${rName} → Nv.${upg.level}`, 'Échafaudage en place', 3.0);
+        scheduleAutoSave();
+      }
     },
     onDemolishBuilding: (b) => {
       tribes.removeVillagersByBuilding(b.uid);
@@ -1252,6 +1391,9 @@ async function bootstrap() {
     'animal_wolf',
     'animal_bear',
     'animal_sheep',
+    'animal_camel',
+    'animal_crab',
+    'animal_goat',
   ];
   for (let i = 0; i < v5Keys.length; i++) {
     const k = v5Keys[i];
@@ -1273,18 +1415,23 @@ async function bootstrap() {
     }
   }
   mp.setPrototypes(heroOutaProto, miiProto);
-  // Register house_cabin prototype for enemy tribe camps next to their totem HQs
-  const cabinParts = assets.getModelParts('house_cabin');
-  if (cabinParts) {
-    const cabinG = new THREE.Group();
-    for (const p of cabinParts) {
-      const m = new THREE.Mesh(p.geometry, p.material);
-      m.castShadow = !p.isFoliage;
-      m.receiveShadow = true;
-      cabinG.add(m);
+  // Register V11 PBR Town Center, Guard Tower & Cabin prototypes for rival tribe camps!
+  for (const protoKey of ['house_cabin', 'house_town_center', 'house_guard']) {
+    const pList = assets.getModelParts(protoKey);
+    if (pList) {
+      const grp = new THREE.Group();
+      for (const p of pList) {
+        const m = new THREE.Mesh(p.geometry, p.material);
+        m.castShadow = !p.isFoliage;
+        m.receiveShadow = true;
+        grp.add(m);
+      }
+      tribes.registerModel(protoKey, grp);
     }
-    tribes.registerModel('house_cabin', cabinG);
   }
+
+  // Reveal initial starting clearing on the Fog of War map!
+  fog.reveal(0, 32, 95);
 
   // Populate multi-slot Start Menu (auto-migrating legacy V2-V8 saves!)
   const initSlots = listSaveSlots();
@@ -1614,7 +1761,50 @@ async function bootstrap() {
     const inWater = Math.min(1, player.waterDepth * 0.85);
     water.update(dt, elapsed, sky.colors, state, (scene.fog as THREE.FogExp2).density, player.position, inWater);
     assets.update(dt, elapsed, player.position, state, preset, sky.colors.dayFactor);
-    placement.update(elapsed, player.position, player.camYaw, sky.colors.dayFactor);
+    // Tick 5.0-second player harvest animation & cancel cleanly if player walks away!
+    if (activeHarvest) {
+      const moved = Math.hypot(player.position.x - activeHarvest.startX, player.position.z - activeHarvest.startZ);
+      if (moved > 1.4 || isMenuActive || gameEnded) {
+        activeHarvest = null;
+        player.rig.workPose = 'none';
+        hud.setHarvestProgress(null);
+      } else {
+        activeHarvest.elapsed += dt;
+        activeHarvest.hitTimer -= dt;
+        player.rig.workPose = activeHarvest.pose;
+        player.yaw = Math.atan2(activeHarvest.node.x - player.position.x, activeHarvest.node.z - player.position.z);
+        const rem = Math.max(0, activeHarvest.duration - activeHarvest.elapsed);
+        const rd = RESOURCES[activeHarvest.node.resource];
+        hud.setHarvestProgress(
+          Math.min(1, activeHarvest.elapsed / activeHarvest.duration),
+          `${rd.name} · ${rem.toFixed(1)} s`
+        );
+        if (activeHarvest.hitTimer <= 0) {
+          activeHarvest.hitTimer = 0.85;
+          sound.playHarvest(
+            activeHarvest.node.resource === 'wood'
+              ? 'wood'
+              : activeHarvest.node.resource === 'stone' || activeHarvest.node.resource === 'flint'
+                ? 'stone'
+                : activeHarvest.node.resource === 'crystal'
+                  ? 'crystal'
+                  : 'plant'
+          );
+          assets.burst(
+            new THREE.Vector3(activeHarvest.node.x, activeHarvest.node.y + 0.6, activeHarvest.node.z),
+            rd.color,
+            5
+          );
+        }
+        if (activeHarvest.elapsed >= activeHarvest.duration) {
+          const doneNode = activeHarvest.node;
+          activeHarvest = null;
+          completePlayerHarvest(doneNode);
+        }
+      }
+    }
+
+    placement.update(dt, elapsed, camera, player.position, player.camYaw, sky.colors.dayFactor, crafting.buildings);
     voxelBlocks.update(elapsed, player.position, player.camYaw, sky.colors.dayFactor);
     mp.update(dt, elapsed);
     particles.update(dt, elapsed, player.position, state, sky.colors.dayFactor, preset.particleScale);
@@ -1652,22 +1842,47 @@ async function bootstrap() {
         }
       },
       onRaidAlert: (tribeName) => {
-        hud.showToast('Alerte raid !', tribeName, 'Escouade ennemie (brute/archer) en approche !', 3.4);
+        hud.showToast('Alerte raid !', tribeName, 'Escouade ennemie en route vers votre Centre du Village !', 3.4);
       },
+      getPlayerTownCenter: () => {
+        const tc = crafting.getTownCenter();
+        return tc && (tc.buildProgress ?? 1) >= 1 ? { uid: tc.uid, x: tc.x, z: tc.z } : undefined;
+      },
+      onTownCenterHit: (uid, dmg, label) => {
+        if (gameEnded) return;
+        const res = crafting.damageBuilding(uid, dmg);
+        if (res.rec) assets.burst(new THREE.Vector3(res.rec.x, player.position.y + 2.0, res.rec.z), '#f05668', 8);
+        if (res.destroyed && res.isTownCenter) {
+          placement.remove(uid);
+          tribes.removeVillagersByBuilding(uid);
+          gameEnded = true;
+          hud.showEndScreen('defeat', {
+            level: crafting.playerLevel,
+            villagers: tribes.villagers.filter((v) => v.tribeId === 0).length,
+            buildings: crafting.buildings.length,
+            enemyTotal: tribes.totalEnemyTribes,
+          });
+        } else if (res.rec && Math.random() < 0.25) {
+          hud.showToast('Centre attaqué !', label, `${Math.round(res.rec.hp ?? 0)}/${res.rec.maxHp ?? 600} PV restants`, 1.4);
+        }
+      },
+      getBuildingLevel: (uid) => placement.getBuildingVisualLevel(uid),
     });
 
-    // Detect contextual action priority (bite/fish > attack > crate > cast rod > harvest)
+    // Detect contextual action priority (bite/fish > attack > crate > upgrade > cast rod > harvest)
     if (!isMenuActive && !placement.activeRecipe && !voxelBlocks.buildMode && !state.photoMode && !gameEnded) {
       currentTarget = tribes.findNearestTarget(player.position.x, player.position.z, 5.2);
       currentCrate = findNearestCrate(player.position.x, player.position.z, 4.4);
+      currentUpgradeBuilding = findNearestUpgradeable(player.position.x, player.position.z, 5.6);
       const eq = crafting.getEquippedTool();
       canCastFishSpot = eq?.def.canFish ? fishing.canCastNear(player.position.x, player.position.z, player.yaw) : null;
       currentHarvestNode = assets.findNearestHarvestNode(player.position.x, player.position.z, elapsed, 5.4);
-      const showRing = !currentTarget && !currentCrate && fishing.phase === 'idle' && !canCastFishSpot && currentHarvestNode;
+      const showRing = !currentTarget && !currentCrate && !currentUpgradeBuilding && fishing.phase === 'idle' && !canCastFishSpot && currentHarvestNode;
       assets.setHighlightedNode(showRing ? currentHarvestNode : null, elapsed);
     } else {
       currentTarget = null;
       currentCrate = null;
+      currentUpgradeBuilding = null;
       canCastFishSpot = null;
       currentHarvestNode = null;
       assets.setHighlightedNode(null, elapsed);
@@ -1689,12 +1904,25 @@ async function bootstrap() {
       hud.showSpeciesDiscovery(newlySpecies);
     }
 
+    // Progressive Fog of War reveal around player, buildings, Town Center & villagers!
+    if (!isMenuActive) {
+      fog.reveal(player.position.x, player.position.z, 78);
+    }
+
     hudTick += dt;
     if (hudTick >= 0.06) {
       hud.update(hudTick, fpsSmooth);
 
+      for (const b of crafting.buildings) {
+        fog.reveal(b.x, b.z, RECIPE_MAP[b.recipeId]?.isTownCenter ? 88 : 48);
+      }
+      for (const v of tribes.villagers) {
+        if (v.tribeId === 0) fog.reveal(v.x, v.z, 40);
+      }
+
       const friendlyCount = tribes.villagers.filter((v) => v.tribeId === 0).length;
       const aliveEnemies = tribes.getAliveEnemyCount();
+      const hasTC = Boolean(crafting.getTownCenter());
       const eq = crafting.getEquippedTool();
       hud.updateVitals(
         crafting.hp,
@@ -1708,9 +1936,11 @@ async function bootstrap() {
         eq?.def.id ?? 'sword'
       );
       minimap.setObjective(
-        aliveEnemies > 0
-          ? `Vaincre les tribus rivales (${aliveEnemies})`
-          : 'Explorer la Forêt Ancienne'
+        !hasTC
+          ? 'Bâtir le Centre du Village'
+          : aliveEnemies > 0
+            ? `Détruire les Centres rivaux (${aliveEnemies})`
+            : 'Explorer les 4 biomes'
       );
 
       const hasShield = crafting.tools.some((t) => t.toolId === 'tool_shield');
@@ -1734,11 +1964,15 @@ async function bootstrap() {
         hud.setContextAction('attack', `Attaquer · ${currentTarget.label}`, '#ef5368', 'sword');
       } else if (currentCrate) {
         hud.setContextAction('crate', 'Ouvrir caisse', '#f4c668', 'crate');
+      } else if (currentUpgradeBuilding) {
+        const upgR = RECIPE_MAP[currentUpgradeBuilding.recipeId];
+        const nextLvl = (currentUpgradeBuilding.level ?? 1) + 1;
+        hud.setContextAction('upgrade', `Améliorer · ${upgR?.name ?? 'Bât.'} Nv.${nextLvl}`, '#3ce0aa', 'trophy');
       } else if (canCastFishSpot) {
         hud.setContextAction('fish', 'Pêcher', '#42d8ff', 'tool_rod');
-      } else if (currentHarvestNode) {
+      } else if (currentHarvestNode && !activeHarvest) {
         const rd = RESOURCES[currentHarvestNode.resource];
-        hud.setContextAction('harvest', `Récolter · ${rd.shortName}`, rd.color, currentHarvestNode.resource);
+        hud.setContextAction('harvest', `Récolter · ${rd.shortName} (5s)`, rd.color, currentHarvestNode.resource);
       } else {
         hud.setContextAction(null, null);
       }
@@ -1753,6 +1987,8 @@ async function bootstrap() {
         player.position.z,
         player.yaw,
         elapsed,
+        state.teamColor,
+        fog,
         crafting.buildings,
         tribes.villagers,
         tribes.animals,

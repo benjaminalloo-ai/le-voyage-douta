@@ -1,15 +1,34 @@
 import { fbm2D, ridged2D, smoothstep, clamp, lerp } from '../core/noise';
 import type { BiomeId, BridgeZone, PointOfInterest } from '../core/types';
 
-export const WORLD_SIZE = 1024;
+export const WORLD_SIZE = 1600;
 export const WORLD_HALF = WORLD_SIZE / 2;
-export const CHUNK_SIZE = 128;
-export const CHUNKS_PER_SIDE = WORLD_SIZE / CHUNK_SIZE; // 8x8 = 64 chunks
+export const CHUNK_SIZE = 160;
+export const CHUNKS_PER_SIDE = WORLD_SIZE / CHUNK_SIZE; // 10x10 = 100 chunks
 
-// Water tiers across the valley
+// Water tiers across the valley, oasis & ocean
 export const WATER_Y_UPPER = 26.0;
 export const WATER_Y_MID = 11.5;
 export const WATER_Y_LOW = 2.5;
+export const WATER_Y_OASIS = 6.2;
+export const WATER_Y_OCEAN = 0.0;
+
+export interface IslandSpec {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  radius: number;
+  height: number;
+}
+
+export const ISLANDS: IslandSpec[] = [
+  { id: 'palm_island', name: 'Île aux Palmiers', x: 155, z: 520, radius: 72, height: 9.8 },
+  { id: 'coral_island', name: 'Île du Corail', x: -525, z: 195, radius: 66, height: 8.4 },
+  { id: 'treasure_island', name: 'Île du Trésor', x: -245, z: 555, radius: 82, height: 12.6 },
+];
+
+export const OASIS_CENTER = { x: 445, z: 25, radius: 34 };
 
 export interface RiverSegmentPoint {
   x: number;
@@ -304,6 +323,69 @@ export const POINTS_OF_INTEREST: PointOfInterest[] = [
     radius: 22,
     category: 'vista',
   },
+  {
+    id: 'golden_dunes',
+    name: 'Les Dunes Dorées',
+    subtitle: 'Vaste désert de sable chaud parsemé de cactus et roches ocrées',
+    x: 345,
+    z: -45,
+    radius: 36,
+    category: 'desert',
+  },
+  {
+    id: 'desert_oasis',
+    name: 'L’Oasis du Mirage',
+    subtitle: 'Écrin de palmiers-dattiers et d’eau fraîche au cœur des dunes',
+    x: 445,
+    z: 25,
+    radius: 28,
+    category: 'desert',
+  },
+  {
+    id: 'snow_summit',
+    name: 'Les Cimes Éternelles',
+    subtitle: 'Hauts sommets enneigés peuplés de bouquetins et sapins blancs',
+    x: -25,
+    z: -435,
+    radius: 42,
+    category: 'snow',
+  },
+  {
+    id: 'sunset_beach',
+    name: 'La Plage de Corail',
+    subtitle: 'Sable doré, coquillages et eaux turquoises face à l’océan',
+    x: -95,
+    z: 305,
+    radius: 34,
+    category: 'beach',
+  },
+  {
+    id: 'palm_island',
+    name: 'L’Île aux Palmiers',
+    subtitle: 'Îlot tropical accessible par les hauts-fonds turquoise',
+    x: 155,
+    z: 520,
+    radius: 38,
+    category: 'island',
+  },
+  {
+    id: 'coral_island',
+    name: 'L’Île du Corail',
+    subtitle: 'Rivage sauvage où rôdent les crabes corail',
+    x: -525,
+    z: 195,
+    radius: 38,
+    category: 'island',
+  },
+  {
+    id: 'treasure_island',
+    name: 'L’Île du Trésor',
+    subtitle: 'Terre mystérieuse et surélevée au sud de l’océan',
+    x: -245,
+    z: 555,
+    radius: 40,
+    category: 'island',
+  },
 ];
 
 function distToPolyline(x: number, z: number, pts: RiverSegmentPoint[]) {
@@ -353,51 +435,80 @@ export function getRiverInfo(x: number, z: number) {
   };
 }
 
+/** Smooth biome blend weights (desertW, beachW, snowW, oceanW) so terrain shader needs ZERO extra texture taps on Eco+! */
+export function getBiomeWeights(x: number, z: number): {
+  desertW: number;
+  beachW: number;
+  snowW: number;
+  oceanW: number;
+} {
+  // East: Desert dunes & oasis
+  const desertEast = smoothstep(195, 295, x) * (1.0 - smoothstep(185, 285, z)) * smoothstep(-275, -175, z);
+  // North: Snow Mountains
+  const snowNorth = smoothstep(-215, -345, z);
+  // South & West Ocean + Beaches
+  const southOcean = smoothstep(235, 345, z);
+  const westOcean = smoothstep(-255, -385, x) * smoothstep(-285, -180, z);
+  const coastRaw = Math.max(southOcean, westOcean);
+
+  // Island land mask lifts ocean back to golden beach & tropical hills
+  let islandMask = 0;
+  for (const isl of ISLANDS) {
+    const d = Math.hypot(x - isl.x, z - isl.z) / isl.radius;
+    islandMask = Math.max(islandMask, 1.0 - smoothstep(0.55, 1.08, d));
+  }
+
+  const h = getTerrainHeight(x, z);
+  const oceanW = clamp(coastRaw * (1.0 - islandMask * 0.95) * (1.0 - smoothstep(-0.6, 1.4, h)), 0, 1);
+  // Sandy beach rim on south/west coast AND island shorelines
+  const onCoastBand = Math.max(coastRaw * (1.0 - smoothstep(2.2, 6.2, h)) * smoothstep(-2.8, 0.2, h), islandMask * (1.0 - smoothstep(2.6, 5.8, h)));
+  const desertW = clamp(desertEast * (1.0 - snowNorth * 0.8), 0, 1);
+  const snowElev = smoothstep(32.0, 56.0, h);
+  const snowW = clamp(Math.max(snowNorth * smoothstep(18.0, 34.0, h), snowElev), 0, 1);
+  const beachW = clamp(onCoastBand * (1.0 - desertW * 0.4) * (1.0 - snowW), 0, 1);
+
+  return { desertW, beachW, snowW, oceanW };
+}
+
 /**
  * Pure deterministic world height (meters, Y-up).
- * Terraced organically from northern alpine cliffs -> middle forest valley -> southern sunlit meadow lake!
+ * Central 1024m valley core stays intact; surrounded by:
+ *  - North (z < -265): Snow Mountains (peaks 50-92m)
+ *  - East (x > 225): Golden Desert + Oasis pond at (445, 25)
+ *  - South (z > 250) & West (x < -275): Beaches + Turquoise Ocean + 3 Tropical Islands!
  */
 export function getTerrainHeight(x: number, z: number): number {
   const macro = fbm2D(x * 0.0042 + 12.1, z * 0.0042 - 4.7, 4, 101);
   const hills = fbm2D(x * 0.011 - 3.2, z * 0.011 + 8.5, 4, 202);
   const ridge = ridged2D(x * 0.0065, z * 0.0065, 3, 303);
 
-  // Base 3-tier gentle valley topography so both waterfalls drop naturally across cliffs!
-  const upperTier = 1.0 - smoothstep(-152, -133, z); // highland north of z = -142
-  const lowerTier = smoothstep(45, 165, -z * 0.55 + x * 0.85) * smoothstep(-35, 12, z); // meadow terrace east/south
-  const southDrop = smoothstep(-24, 14, z);
+  const upperTier = 1.0 - smoothstep(-152, -133, z);
+  const lowerTier = smoothstep(45, 165, -z * 0.55 + x * 0.85) * smoothstep(-35, 12, z);
 
-  // Smooth baseline elevation before river carving
+  // Core central valley baseline
   let h = 13.8 + (macro - 0.45) * 8.5 + (hills - 0.5) * 4.2;
-
-  // Lift north highland plateau around the upper stream & source pond
   h = lerp(h, 29.0 + (macro - 0.4) * 9.0 + ridge * 6.5, upperTier);
 
-  // Lower south-east plain gently around the Meadow Lake so water rests comfortably at y=2.5
   const plainBlend = clamp(smoothstep(-32, 35, z) * 0.9 + lowerTier * 0.35, 0, 1);
   h = lerp(h, 5.2 + (macro - 0.45) * 5.0 + (hills - 0.5) * 2.2, plainBlend * (1.0 - upperTier));
 
-  // Extra open rolling hills on the western Flower Plain
   const flowerPlain = 1.0 - smoothstep(45, 130, Math.hypot(x + 135, z - 92));
   h = lerp(h, 7.6 + (hills - 0.5) * 3.8, flowerPlain * 0.72);
 
-  // Ensure clear sunlit spawn clearing near (0, 32) elevated gently above mid-river
   const spawnFlat = 1.0 - smoothstep(14, 42, Math.hypot(x, z - 32));
   h = lerp(h, 13.4, spawnFlat * 0.85);
 
-  // Keep Grand Oak plateau slightly elevated and proud at (-78, -28)
   const oakMound = 1.0 - smoothstep(12, 36, Math.hypot(x + 78, z + 28));
   h = lerp(h, 15.8, oakMound * 0.85);
 
-  // Carve Upper Stream & Source Pond (waterY = 26.0)
+  // Carve Upper Stream, Mid River, Low River & Meadow Lake (interior valley untouched!)
   const u = distToPolyline(x, z, UPPER_STREAM);
   const uBank = smoothstep(u.width * 0.58, u.width * 1.48, u.dist);
   const uBed = WATER_Y_UPPER - u.depth * (1.0 - smoothstep(0.0, u.width * 0.85, u.dist));
-  if (u.dist < u.width * 1.7 && z < -140) {
+  if (u.dist < u.width * 1.7 && z < -140 && z > -278) {
     h = lerp(uBed, Math.max(h, WATER_Y_UPPER + 1.1), uBank);
   }
 
-  // Carve Middle River & Emerald Plunge Pool (waterY = 11.5)
   const m = distToPolyline(x, z, MID_RIVER);
   const mBank = smoothstep(m.width * 0.55, m.width * 1.45, m.dist);
   const mBed = WATER_Y_MID - m.depth * (1.0 - smoothstep(0.0, m.width * 0.88, m.dist));
@@ -405,11 +516,10 @@ export function getTerrainHeight(x: number, z: number): number {
     h = lerp(mBed, Math.max(h, WATER_Y_MID + 1.2), mBank);
   }
 
-  // Carve Lower River & Crystal Meadow Lake (waterY = 2.5)
   const l = distToPolyline(x, z, LOW_RIVER);
   const lBank = smoothstep(l.width * 0.56, l.width * 1.42, l.dist);
   const lBed = WATER_Y_LOW - l.depth * (1.0 - smoothstep(0.0, l.width * 0.88, l.dist));
-  if (l.dist < l.width * 1.6 && z > -14) {
+  if (l.dist < l.width * 1.6 && z > -14 && z < 285) {
     h = lerp(lBed, Math.max(h, WATER_Y_LOW + 1.0), lBank);
   }
   const lakeD = Math.hypot((x - 78) / 84, (z - 82) / 64);
@@ -419,31 +529,71 @@ export function getTerrainHeight(x: number, z: number): number {
     h = lerp(lakeBed, Math.max(h, WATER_Y_LOW + 0.8), lb);
   }
 
-  // Dramatic rocky lip behind both waterfalls so water plunges vertically
+  // Dramatic rocky lips behind waterfalls
   const wf1d = Math.hypot(x + 44, z + 141);
   if (wf1d < 22 && z < -134 && z > -149) {
     const lipFade = 1.0 - smoothstep(8, 22, wf1d);
     const t = smoothstep(-144, -135, z);
-    const target = lerp(WATER_Y_UPPER - 1.2, WATER_Y_MID - 2.6, t);
-    h = lerp(h, target, lipFade * 0.92);
+    h = lerp(h, lerp(WATER_Y_UPPER - 1.2, WATER_Y_MID - 2.6, t), lipFade * 0.92);
   }
   const wf2d = Math.hypot(x - 115, z + 11);
   if (wf2d < 20 && z > -20 && z < -2) {
     const lipFade = 1.0 - smoothstep(8, 20, wf2d);
     const t = smoothstep(-16, -5, z);
-    const target = lerp(WATER_Y_MID - 1.2, WATER_Y_LOW - 2.2, t);
-    h = lerp(h, target, lipFade * 0.9);
+    h = lerp(h, lerp(WATER_Y_MID - 1.2, WATER_Y_LOW - 2.2, t), lipFade * 0.9);
   }
 
-  // Majestic encircling natural valley mountain ridges beyond r=390m
-  const radial = Math.hypot(x, z);
-  const rim = smoothstep(370, 505, radial);
-  h += rim * (32 + ridge * 38 + macro * 14);
+  // === V11 OUTER BIOMES (blended smoothly beyond the central valley!) ===
+  // 1. East: Golden Desert Dunes + Oasis basin at (445, 25)
+  const desertBlend = smoothstep(200, 300, x) * (1.0 - smoothstep(180, 290, z)) * smoothstep(-275, -180, z);
+  if (desertBlend > 0.001) {
+    const duneWave = Math.sin(x * 0.032 + Math.sin(z * 0.021) * 1.9) * 3.8 + Math.cos(z * 0.024 - x * 0.012) * 2.1;
+    const desertH = 11.2 + duneWave + (macro - 0.45) * 7.5 + ridge * 4.5;
+    h = lerp(h, desertH, desertBlend);
+    const oasisD = Math.hypot(x - OASIS_CENTER.x, z - OASIS_CENTER.z);
+    if (oasisD < OASIS_CENTER.radius * 2.1) {
+      const basin = smoothstep(OASIS_CENTER.radius * 0.55, OASIS_CENTER.radius * 1.95, oasisD);
+      const oasisFloor = WATER_Y_OASIS - 2.4 * (1.0 - smoothstep(0.0, OASIS_CENTER.radius * 0.95, oasisD));
+      h = lerp(oasisFloor, Math.max(WATER_Y_OASIS + 1.1, h), basin);
+    }
+  }
 
-  // Subtle fine terrain undulation
+  // 2. North: Towering Snow-Capped Alpine Mountains (z < -250)
+  const northBlend = smoothstep(-245, -420, z);
+  if (northBlend > 0.001) {
+    const mtnNoise = ridged2D(x * 0.0048 + 3.1, z * 0.0048 - 1.7, 4, 707);
+    const mtnPeak = 36.0 + mtnNoise * 56.0 + (macro - 0.4) * 16.0;
+    h = lerp(h, mtnPeak, northBlend);
+  }
+
+  // 3. South & West: Smooth Golden Beaches plunging into the Turquoise Ocean (y = 0)
+  const southCoast = smoothstep(235, 360, z);
+  const westCoast = smoothstep(-265, -405, x) * smoothstep(-285, -170, z);
+  const coastBlend = Math.max(southCoast, westCoast);
+  if (coastBlend > 0.001) {
+    const seaBed = -4.8 + (hills - 0.5) * 2.8;
+    h = lerp(h, seaBed, coastBlend);
+    // Raise 3 walkable tropical islands out of the ocean!
+    for (const isl of ISLANDS) {
+      const d = Math.hypot(x - isl.x, z - isl.z);
+      if (d < isl.radius * 1.45) {
+        const dome = 1.0 - smoothstep(isl.radius * 0.20, isl.radius * 1.18, d);
+        const islH = -3.6 + dome * (isl.height + 3.6) + (hills - 0.5) * 1.8 * dome;
+        h = Math.max(h, islH);
+      }
+    }
+  }
+
+  // Natural boundary mountains on far North & East edges only (South & West remain open ocean horizon!)
+  const rimEast = smoothstep(690, 795, x);
+  const rimNorth = smoothstep(-690, -795, z);
+  const edgeRim = Math.max(rimEast, rimNorth);
+  h += edgeRim * (24 + ridge * 32 + macro * 12);
+
+  // Fine terrain micro-undulation
   h += (fbm2D(x * 0.045, z * 0.045, 2, 404) - 0.5) * 0.45 * (1.0 - spawnFlat * 0.8);
 
-  return h + southDrop * 0.0;
+  return h;
 }
 
 export function getTerrainNormal(x: number, z: number): [number, number, number] {
@@ -461,14 +611,22 @@ export function getTerrainNormal(x: number, z: number): [number, number, number]
 
 export function getWaterSurfaceHeight(x: number, z: number): number | null {
   const info = getRiverInfo(x, z);
-  if (z < -140 && info.upper.dist < info.upper.width * 1.15) {
+  if (z < -140 && z > -278 && info.upper.dist < info.upper.width * 1.15) {
     return WATER_Y_UPPER;
   }
   if (z > -136 && z < 0 && info.mid.dist < info.mid.width * 1.15) {
     return WATER_Y_MID;
   }
-  if ((z > -14 && info.low.dist < info.low.width * 1.15) || info.lakeDist < 62) {
+  if ((z > -14 && z < 285 && info.low.dist < info.low.width * 1.15) || info.lakeDist < 62) {
     return WATER_Y_LOW;
+  }
+  // Desert Oasis pond
+  if (Math.hypot(x - OASIS_CENTER.x, z - OASIS_CENTER.z) < OASIS_CENTER.radius * 1.05) {
+    return WATER_Y_OASIS;
+  }
+  // Open Ocean in South & West zones
+  if (z > 272 || (x < -312 && z > -260)) {
+    return WATER_Y_OCEAN;
   }
   return null;
 }
@@ -503,9 +661,16 @@ export function getWalkableHeight(x: number, z: number): { y: number; onBridge: 
 export function getBiome(x: number, z: number): BiomeId {
   const h = getTerrainHeight(x, z);
   const wY = getWaterSurfaceHeight(x, z);
+  const { desertW, beachW, snowW } = getBiomeWeights(x, z);
+
+  // Ocean & sandy coastal beaches
+  if (wY === WATER_Y_OCEAN && h < WATER_Y_OCEAN - 0.15) return 'ocean';
+  if (beachW > 0.35) return 'beach';
+  if (snowW > 0.40 || h > 42.0) return 'snow_mountain';
+  if (desertW > 0.42) return 'desert';
+
   if (wY !== null && h < wY + 1.15) return 'bank';
   if (h > 22.0) return 'highland';
-  // Open sunny plains in south-west and around the lake shore
   const flowerDist = Math.hypot(x + 135, z - 92);
   if (flowerDist < 125) return 'meadow';
   if (z > 40 && x < 20 && fbm2D(x * 0.008, z * 0.008, 2, 505) > 0.42) return 'meadow';

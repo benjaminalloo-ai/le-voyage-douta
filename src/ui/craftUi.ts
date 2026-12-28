@@ -40,6 +40,7 @@ export interface CraftUiCallbacks {
   onCancelPlace: () => void;
   onTeleportBuilding: (b: PlacedBuildingRecord) => void;
   onDemolishBuilding: (b: PlacedBuildingRecord) => void;
+  onUpgradeBuilding?: (b: PlacedBuildingRecord) => void;
   getFriendlyVillagerCount: () => number;
   onSelectBlock?: (blockId: string) => void;
   onPlaceBlock?: () => void;
@@ -525,24 +526,54 @@ export class CraftUI {
       for (const b of this.crafting.buildings) {
         const recipe = RECIPE_MAP[b.recipeId];
         if (!recipe) continue;
+        const lvl = b.level ?? 1;
+        const prog = b.buildProgress ?? 1;
+        const isDone = prog >= 1;
+        const maxHp = b.maxHp ?? this.crafting.getBuildingMaxHp(b);
+        const hp = Math.round(b.hp ?? maxHp);
+        const upg = isDone && lvl < 3 ? this.crafting.canUpgradeBuilding(b.uid) : null;
         const row = document.createElement('div');
         row.className = 'poi-item';
-        const roleBadge = recipe.spawnsRole
-          ? `<span class="role-badge">+${recipe.spawnsCount ?? 1} ${ROLE_LABELS[recipe.spawnsRole]}</span>`
-          : recipe.isStorageCrate
-            ? `<span class="role-badge crate">Coffre</span>`
-            : '';
+        const roleBadge = recipe.isTownCenter
+          ? `<span class="role-badge tc">♛ QG</span>`
+          : recipe.spawnsRole
+            ? `<span class="role-badge">+${recipe.spawnsCount ?? 1} ${ROLE_LABELS[recipe.spawnsRole]}</span>`
+            : recipe.isStorageCrate
+              ? `<span class="role-badge crate">Coffre</span>`
+              : '';
+        const statusTxt = !isDone
+          ? `🚧 Chantier ${Math.round(prog * 100)}%`
+          : `Nv.${lvl}/3 · ${hp}/${maxHp} PV`;
+        const upgBtnHtml = upg
+          ? `<button class="poi-tp upg${upg.ok ? '' : ' disabled'}" data-act="upg" ${upg.ok ? '' : 'disabled'} title="Améliorer vers Nv.${lvl + 1}">▲ Nv.${lvl + 1}</button>`
+          : '';
         row.innerHTML = `
-          <div>
+          <div style="flex:1;min-width:0">
             <strong>${recipe.name} ${roleBadge}</strong>
-            <small>x: ${Math.round(b.x)} · z: ${Math.round(b.z)}</small>
+            <small>${statusTxt} · x:${Math.round(b.x)} z:${Math.round(b.z)}</small>
+            ${
+              upg?.cost
+                ? `<div class="cost-row" style="margin-top:3px">${Object.entries(upg.cost)
+                    .map(([k, amt]) => {
+                      const rid = k as ResourceId;
+                      const have = this.crafting.getResourceCount(rid);
+                      return `<span class="cost-tag${have >= (amt || 0) ? ' ok' : ''}">${iconSvg(rid, 12)} ${have}/${amt}</span>`;
+                    })
+                    .join('')}</div>`
+                : ''
+            }
           </div>
-          <div style="display:flex;gap:6px">
+          <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end">
+            ${upgBtnHtml}
             ${recipe.isStorageCrate ? '<button class="poi-tp" data-act="open">Ouvrir</button>' : ''}
             <button class="poi-tp" data-act="go">Aller</button>
             <button class="poi-tp danger" data-act="del" title="Rembourse 100 % des matériaux">✕</button>
           </div>
         `;
+        row.querySelector('[data-act="upg"]')?.addEventListener('click', () => {
+          this.cb.onUpgradeBuilding?.(b);
+          this.render();
+        });
         row.querySelector('[data-act="open"]')?.addEventListener('click', () => {
           this.openCrate(b.uid, recipe.name);
         });

@@ -98,6 +98,7 @@ export class PlayerRig {
   private toolProtos = new Map<string, THREE.Object3D>();
   private currentToolKey: string | null = null;
   private swingTimer = 0;
+  public workPose: 'none' | 'chop' | 'mine' | 'gather_low' | 'build' | 'fish' | 'aim' = 'none';
 
   private lanternLight: THREE.PointLight;
   private lanternBulb: THREE.Mesh;
@@ -490,6 +491,7 @@ export class PlayerRig {
         swimming,
         swingProgress,
         hasTool: Boolean(this.currentToolKey),
+        workPose: this.workPose,
       });
     }
 

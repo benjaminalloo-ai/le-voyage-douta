@@ -2,6 +2,7 @@ import { POINTS_OF_INTEREST } from '../world/terrainMath';
 import {
   CAMERA_PRESETS,
   QUALITY_PRESETS,
+  TEAM_COLORS,
   type CameraPresetId,
   type PointOfInterest,
   type QualityId,
@@ -17,11 +18,12 @@ import type { PlayerController } from '../player/playerController';
 import { SPECIES_CATALOG, type ExplorationSystem } from '../gameplay/exploration';
 import { formatSaveDate, type SaveSlotSummary } from '../gameplay/saveManager';
 
-export type ContextActionKind = 'harvest' | 'attack' | 'crate' | 'fish' | 'bite';
+export type ContextActionKind = 'harvest' | 'attack' | 'crate' | 'fish' | 'bite' | 'upgrade';
 
 export interface HudCallbacks {
   onEnter: (enemyTribeCount: number) => void;
   onNewGame: (enemyTribeCount: number) => void;
+  onTeamColorChange?: (hex: string) => void;
   onLoadSlot: (slotId: string) => void;
   onDeleteSlot: (slotId: string) => void;
   onReturnToMenu: () => void;
@@ -183,7 +185,7 @@ export class GameHUD {
         <div class="brand-card loading-panel" id="loading-panel">
           <img class="brand-icon" src="./icons/outa_portrait.png" alt="Le Voyage d'Outa" />
           <h1 class="brand-title">Le Voyage d'Outa</h1>
-          <p class="brand-sub">Vallée 1 km² · 22 lieux · Ressources CC0 Poly Haven</p>
+          <p class="brand-sub">Monde 1,6 km² · Désert, Plages, Îles, Neige · 29 lieux</p>
           <div class="progress-wrap"><div class="progress-bar" id="progress-bar"></div></div>
           <div class="progress-label" id="progress-label">Préparation du monde…</div>
         </div>
@@ -195,7 +197,7 @@ export class GameHUD {
             <div class="start-titles">
               <div class="start-kicker">Aventure · Nature · Artisanat · Tribus</div>
               <h1 class="start-title">Le Voyage d’Outa</h1>
-              <div class="start-meta">1 km² · 22 lieux · 77 modèles 3D · Poly Haven CC0</div>
+              <div class="start-meta">1,6 km² · 4 biomes · 29 lieux · 90 modèles 3D Blender</div>
             </div>
           </div>
 
@@ -245,6 +247,15 @@ export class GameHUD {
                   <button type="button" class="ai-chip" data-start-quality="eco">Éco</button>
                   <button type="button" class="ai-chip" data-start-quality="balanced">Moyenne</button>
                   <button type="button" class="ai-chip" data-start-quality="ultra">Élevée</button>
+                </div>
+              </div>
+              <div class="start-group start-color-group">
+                <div class="start-label">Couleur de l’équipe</div>
+                <div class="team-swatches" id="team-swatches">
+                  ${TEAM_COLORS.map(
+                    (tc) =>
+                      `<button type="button" class="team-swatch${this.state.teamColor === tc.hex ? ' active' : ''}" data-team-color="${tc.hex}" title="${tc.name}" aria-label="${tc.name}" style="--sw:${tc.hex}"></button>`
+                  ).join('')}
                 </div>
               </div>
             </div>
@@ -496,6 +507,10 @@ export class GameHUD {
           </div>
         </div>
 
+        <div class="harvest-progress-wrap" id="harvest-progress-wrap" style="display:none">
+          <div class="hp-prog-label" id="harvest-progress-label">Récolte…</div>
+          <div class="hp-prog-track"><div class="hp-prog-fill" id="harvest-progress-fill"></div></div>
+        </div>
         <div class="end-overlay" id="end-overlay"></div>
         <div class="rotate-hint">↻ Tournez votre téléphone en paysage pour un confort optimal</div>
         <div class="hint-desktop">ZQSD : marcher · E : action/poser · V : blocs · B : sac · T : outil · H : manger · M : carte · C : caméra</div>
@@ -557,6 +572,17 @@ export class GameHUD {
       btn.addEventListener('click', () => {
         this.haptic(8);
         this.setSelectedEnemyCount(Number((btn as HTMLElement).dataset.aiCount));
+      });
+    });
+    this.root.querySelectorAll('[data-team-color]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.haptic(8);
+        const hex = (btn as HTMLElement).dataset.teamColor!;
+        this.state.teamColor = hex;
+        this.root.querySelectorAll('[data-team-color]').forEach((b) =>
+          b.classList.toggle('active', (b as HTMLElement).dataset.teamColor === hex)
+        );
+        this.cb.onTeamColorChange?.(hex);
       });
     });
     this.root.querySelectorAll('[data-start-season]').forEach((btn) => {
@@ -1273,8 +1299,32 @@ export class GameHUD {
             ? 'tool_rod'
             : kind === 'bite'
               ? 'fish'
-              : 'plant');
+              : kind === 'upgrade'
+                ? 'trophy'
+                : 'plant');
     this.harvestBtn.innerHTML = `${iconSvg(ico, 22)}<span>${label}</span>`;
+  }
+
+  public setHarvestProgress(ratio: number | null, label?: string): void {
+    const wrap = this.root.querySelector('#harvest-progress-wrap') as HTMLElement | null;
+    if (!wrap) return;
+    if (ratio === null) {
+      wrap.style.display = 'none';
+      return;
+    }
+    wrap.style.display = 'block';
+    const pct = Math.max(0, Math.min(100, Math.round(ratio * 100)));
+    const lbl = wrap.querySelector('#harvest-progress-label') as HTMLElement | null;
+    const fill = wrap.querySelector('#harvest-progress-fill') as HTMLElement | null;
+    if (lbl && label) lbl.textContent = label;
+    if (fill) fill.style.width = `${pct}%`;
+  }
+
+  public setTeamColorUi(hex: string): void {
+    this.state.teamColor = hex;
+    this.root.querySelectorAll('[data-team-color]').forEach((b) =>
+      b.classList.toggle('active', (b as HTMLElement).dataset.teamColor === hex)
+    );
   }
 
   public showEndScreen(

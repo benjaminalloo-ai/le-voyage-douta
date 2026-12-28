@@ -27,7 +27,7 @@ export interface HumanoidAnimParams {
   swimming: boolean;
   swingProgress: number; // 0 = not swinging, 0..1 = swing arc
   hasTool: boolean;
-  workPose?: 'none' | 'chop' | 'mine' | 'fish' | 'aim' | 'guard';
+  workPose?: 'none' | 'chop' | 'mine' | 'gather_low' | 'fish' | 'aim' | 'guard' | 'build';
   flinch?: number; // 0..1 hit recoil
   phaseOffset?: number;
 }
@@ -244,15 +244,53 @@ export function animateHumanoid(rig: HumanoidRigRefs, elapsed: number, p: Humano
     }
     if (rig.forearmL) rig.forearmL.rotation.x = elbowX;
     if (rig.torso) rig.torso.rotation.y += torsoTwist;
-  } else if (p.workPose === 'chop' || p.workPose === 'mine') {
-    const chop = Math.sin(elapsed * 6.8 + ph);
-    const hit = Math.max(0, chop);
+  } else if (p.workPose === 'chop') {
+    const swing = Math.sin(elapsed * 5.2 + ph);
+    const windup = Math.max(0, -swing);
+    const strike = Math.max(0, swing);
     if (rig.armL) {
-      rig.armL.rotation.x = -0.65 - (1 - hit) * 0.95;
-      rig.armL.rotation.z = -0.14;
+      rig.armL.rotation.x = -0.95 - windup * 1.15 + strike * 1.25;
+      rig.armL.rotation.z = -0.25 - windup * 0.25 + strike * 0.35;
     }
-    if (rig.forearmL) rig.forearmL.rotation.x = -0.45 - (1 - hit) * 0.55;
-    if (rig.torso) rig.torso.rotation.x += hit * 0.22;
+    if (rig.forearmL) rig.forearmL.rotation.x = -0.55 - windup * 0.45;
+    if (rig.armR) rig.armR.rotation.x = -0.65 + strike * 0.45;
+    if (rig.torso) {
+      rig.torso.rotation.y += -windup * 0.28 + strike * 0.34;
+      rig.torso.rotation.x += strike * 0.24;
+    }
+  } else if (p.workPose === 'mine') {
+    const swing = Math.sin(elapsed * 4.8 + ph);
+    const raise = Math.max(0, -swing);
+    const hit = Math.max(0, swing);
+    if (rig.armL) {
+      rig.armL.rotation.x = -1.1 - raise * 1.2 + hit * 1.35;
+      rig.armL.rotation.z = -0.1;
+    }
+    if (rig.forearmL) rig.forearmL.rotation.x = -0.42 - raise * 0.65;
+    if (rig.armR) rig.armR.rotation.x = -0.95 - raise * 0.9 + hit * 1.1;
+    if (rig.torso) rig.torso.rotation.x += hit * 0.34 - raise * 0.14;
+    if (rig.pelvis) rig.pelvis.position.y = rig.pelvisBaseY - hit * 0.045;
+  } else if (p.workPose === 'gather_low') {
+    const pick = Math.sin(elapsed * 5.6 + ph);
+    if (rig.pelvis) rig.pelvis.position.y = rig.pelvisBaseY - 0.16;
+    if (rig.torso) rig.torso.rotation.x += 0.56 + Math.abs(pick) * 0.10;
+    if (rig.legL) rig.legL.rotation.x = -0.52;
+    if (rig.legR) rig.legR.rotation.x = -0.35;
+    if (rig.shinL) rig.shinL.rotation.x = 0.85;
+    if (rig.shinR) rig.shinR.rotation.x = 0.65;
+    if (rig.armL) rig.armL.rotation.x = -1.12 + pick * 0.32;
+    if (rig.forearmL) rig.forearmL.rotation.x = -0.35 + pick * 0.25;
+    if (rig.armR) rig.armR.rotation.x = -1.05 - pick * 0.32;
+    if (rig.forearmR) rig.forearmR.rotation.x = -0.35 - pick * 0.25;
+  } else if (p.workPose === 'build') {
+    const tap = Math.sin(elapsed * 8.2 + ph);
+    const strike = Math.max(0, tap);
+    if (rig.armL) {
+      rig.armL.rotation.x = -0.85 - (1 - strike) * 0.85;
+      rig.armL.rotation.z = -0.15;
+    }
+    if (rig.forearmL) rig.forearmL.rotation.x = -0.5 - (1 - strike) * 0.5;
+    if (rig.torso) rig.torso.rotation.x += 0.14 + strike * 0.12;
   } else if (p.workPose === 'fish') {
     const cast = Math.sin(elapsed * 1.8 + ph) * 0.08;
     if (rig.armL) {
