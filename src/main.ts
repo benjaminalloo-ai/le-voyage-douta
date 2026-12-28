@@ -19,6 +19,7 @@ import { WaterSystem } from './water/waterSystem';
 import { AtmosphereParticles } from './environment/particles';
 import { WildlifeSystem } from './environment/wildlife';
 import { WorldAssets, type HarvestNode } from './world/assetsAndProps';
+import { StylizedGrassSystem } from './world/stylizedGrass';
 import { BuildPlacementManager } from './world/buildPlacement';
 import { PlayerController } from './player/playerController';
 import { SoundEngine } from './gameplay/audio';
@@ -99,7 +100,7 @@ async function bootstrap() {
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.15;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -266,6 +267,9 @@ async function bootstrap() {
 
   const assets = new WorldAssets();
   scene.add(assets.group);
+
+  const stylizedGrass = new StylizedGrassSystem(assets.colliders);
+  scene.add(stylizedGrass.mesh);
 
   const sound = new SoundEngine();
   const exploration = new ExplorationSystem();
@@ -1370,7 +1374,8 @@ async function bootstrap() {
   // Load world Blender GLBs (68% progress)
   await assets.loadAndPopulate(QUALITY_PRESETS[state.quality], (pct, label) => {
     hud.setProgress(pct, label);
-  });
+  }, isMobile);
+  stylizedGrass.setColliders(assets.colliders);
 
   // Load Hero Outa, modular Mii avatar, tools, villagers, tribe totem & 7 Blender animals (68% -> 98%)
   const v5Loader = new GLTFLoader();
@@ -1754,13 +1759,23 @@ async function bootstrap() {
       dayFactor: sky.colors.dayFactor,
       snowAmount: state.snowAmount,
       fogColor: activeFog ? activeFog.color : sky.colors.fogColor,
-      fogDensity: activeFog ? activeFog.density : 0.002,
-      directOutput: false,
+      fogDensity: activeFog ? activeFog.density : 0.0023,
+      directOutput: state.quality === 'eco' || state.quality === 'eco_plus',
     });
     terrain.update(player.position, preset.viewDistance, state);
     const inWater = Math.min(1, player.waterDepth * 0.85);
     water.update(dt, elapsed, sky.colors, state, (scene.fog as THREE.FogExp2).density, player.position, inWater);
-    assets.update(dt, elapsed, player.position, state, preset, sky.colors.dayFactor);
+    assets.update(dt, elapsed, player.position, state, preset, sky.colors.dayFactor, sky.colors.sunDir, sky.colors.sunColor);
+    stylizedGrass.update(
+      elapsed,
+      player.position,
+      state,
+      sky.colors.sunDir,
+      sky.colors.sunColor,
+      sky.colors.dayFactor,
+      activeFog ? activeFog.color : sky.colors.fogColor,
+      activeFog ? activeFog.density : 0.0023
+    );
     // Tick 5.0-second player harvest animation & cancel cleanly if player walks away!
     if (activeHarvest) {
       const moved = Math.hypot(player.position.x - activeHarvest.startX, player.position.z - activeHarvest.startZ);

@@ -13,6 +13,11 @@ import {
 } from './terrainMath';
 import { clamp, fbm2D, smoothstep } from '../core/noise';
 import type { WorldState } from '../core/types';
+import {
+  createPaintedGrassTexture,
+  createPaintedSandTexture,
+  createPaintedDirtTexture,
+} from './stylizedTextures';
 
 export interface TerrainUniforms {
   uSnowAmount: { value: number };
@@ -21,6 +26,7 @@ export interface TerrainUniforms {
   uWetness: { value: number };
   uLowDetail: { value: number };
   uGrassMap: { value: THREE.Texture };
+  uSandMap: { value: THREE.Texture };
   uForestMap: { value: THREE.Texture };
   uPebbleMap: { value: THREE.Texture };
   uCliffMap: { value: THREE.Texture };
@@ -44,19 +50,24 @@ export class TerrainSystem {
     this.group.name = 'Terrain_Chunks';
 
     const loader = new THREE.TextureLoader();
+    const maxAniso = isMobile ? 4 : 8;
     const prepTex = (path: string, srgb = true) => {
       const t = loader.load(path);
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.magFilter = THREE.LinearFilter;
+      t.minFilter = THREE.LinearMipmapLinearFilter;
       t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      t.anisotropy = isMobile ? 2 : 8;
+      t.anisotropy = maxAniso;
       return t;
     };
 
-    const grassMap = prepTex('./textures/cc0_grass_albedo.jpg', true);
+    // V12: Hand-painted stylized meadow grass, flowing desert/beach sand & smooth warm trail textures
+    const grassMap = createPaintedGrassTexture(maxAniso);
+    const sandMap = createPaintedSandTexture(maxAniso);
+    const dirtMap = createPaintedDirtTexture(maxAniso);
     const forestMap = prepTex('./textures/cc0_forest_albedo.jpg', true);
     const pebbleMap = prepTex('./textures/cc0_pebbles_albedo.jpg', true);
     const cliffMap = prepTex('./textures/cc0_cliff_albedo.jpg', true);
-    const dirtMap = prepTex('./textures/cc0_dirt_trail_albedo.jpg', true);
     const grassNormal = prepTex('./textures/cc0_grass_normal.jpg', false);
     const pebbleNormal = prepTex('./textures/cc0_pebbles_normal.jpg', false);
     const cliffNormal = prepTex('./textures/cc0_cliff_normal.jpg', false);
@@ -71,6 +82,7 @@ export class TerrainSystem {
       uWetness: { value: 0 },
       uLowDetail: { value: 0 },
       uGrassMap: { value: grassMap },
+      uSandMap: { value: sandMap },
       uForestMap: { value: forestMap },
       uPebbleMap: { value: pebbleMap },
       uCliffMap: { value: cliffMap },
@@ -85,11 +97,11 @@ export class TerrainSystem {
 
     this.material = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.92,
+      roughness: 0.78,
       metalness: 0.0,
     });
 
-    // Multi-biome 1024px CC0 photogrammetry PBR with fast Eco+ path (5 taps instead of 15!)
+    // Multi-biome stylized hand-painted PBR with fast Eco+ path (~5 taps/pixel!)
     this.material.onBeforeCompile = (shader) => {
       shader.uniforms.uSnowAmount = this.uniforms.uSnowAmount;
       shader.uniforms.uAutumnAmount = this.uniforms.uAutumnAmount;
@@ -97,6 +109,7 @@ export class TerrainSystem {
       shader.uniforms.uWetness = this.uniforms.uWetness;
       shader.uniforms.uLowDetail = this.uniforms.uLowDetail;
       shader.uniforms.uGrassMap = this.uniforms.uGrassMap;
+      shader.uniforms.uSandMap = this.uniforms.uSandMap;
       shader.uniforms.uForestMap = this.uniforms.uForestMap;
       shader.uniforms.uPebbleMap = this.uniforms.uPebbleMap;
       shader.uniforms.uCliffMap = this.uniforms.uCliffMap;
@@ -139,6 +152,7 @@ export class TerrainSystem {
            uniform float uWetness;
            uniform float uLowDetail;
            uniform sampler2D uGrassMap;
+           uniform sampler2D uSandMap;
            uniform sampler2D uForestMap;
            uniform sampler2D uPebbleMap;
            uniform sampler2D uCliffMap;
@@ -157,8 +171,8 @@ export class TerrainSystem {
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
-           // Dual-scale world-space UVs prevent visible tiling; fast single-tap path in Eco+
-           vec2 uvNear = vTerrainWorldPos.xz * 0.14;
+           // Hand-painted world-space UVs keep meadows soft & painterly; fast path in Eco+
+           vec2 uvNear = vTerrainWorldPos.xz * 0.16;
            float slope = 1.0 - clamp(vTerrainWorldNormal.y, 0.0, 1.0);
            float rockMask = smoothstep(0.18, 0.40, slope);
            float meadowW = vBiomeMask.x;
@@ -175,49 +189,54 @@ export class TerrainSystem {
            vec3 cliffCol;
            if (uLowDetail > 0.75) {
              grassTex  = texture2D(uGrassMap, uvNear).rgb;
-             forestTex = texture2D(uForestMap, uvNear * 1.15).rgb;
+             forestTex = meadowW > 0.85 ? grassTex * vec3(0.90, 0.96, 0.88) : texture2D(uForestMap, uvNear * 1.1).rgb;
              pebbleTex = bankW > 0.02 ? texture2D(uPebbleMap, vTerrainWorldPos.xz * 0.24).rgb : grassTex;
-             dirtTex   = pathW > 0.05 ? texture2D(uDirtMap, vTerrainWorldPos.xz * 0.20).rgb : grassTex;
-             cliffCol  = rockMask > 0.02 ? texture2D(uCliffMap, vTerrainWorldPos.xz * 0.08).rgb * 0.94 : grassTex;
+             dirtTex   = pathW > 0.05 ? texture2D(uDirtMap, vTerrainWorldPos.xz * 0.18).rgb : grassTex;
+             cliffCol  = rockMask > 0.02 ? texture2D(uCliffMap, vTerrainWorldPos.xz * 0.08).rgb * 0.98 : grassTex;
            } else {
-             vec2 uvFar  = vTerrainWorldPos.xz * 0.042 + vec2(0.31, 0.77);
-             grassTex  = mix(texture2D(uGrassMap, uvNear).rgb, texture2D(uGrassMap, uvFar).rgb, 0.42);
-             forestTex = mix(texture2D(uForestMap, uvNear * 1.15).rgb, texture2D(uForestMap, uvFar).rgb, 0.38);
+             vec2 uvFar  = vTerrainWorldPos.xz * 0.048 + vec2(0.31, 0.77);
+             grassTex  = mix(texture2D(uGrassMap, uvNear).rgb, texture2D(uGrassMap, uvFar).rgb, 0.36);
+             forestTex = mix(texture2D(uForestMap, uvNear * 1.1).rgb, grassTex * vec3(0.84, 0.92, 0.78), 0.48);
              pebbleTex = texture2D(uPebbleMap, vTerrainWorldPos.xz * 0.24).rgb;
-             dirtTex   = mix(texture2D(uDirtMap, vTerrainWorldPos.xz * 0.20).rgb, texture2D(uDirtMap, vTerrainWorldPos.xz * 0.08).rgb, 0.35);
+             dirtTex   = mix(texture2D(uDirtMap, vTerrainWorldPos.xz * 0.18).rgb, texture2D(uDirtMap, vTerrainWorldPos.xz * 0.07).rgb, 0.32);
              vec3 cliffTop  = texture2D(uCliffMap, vTerrainWorldPos.xz * 0.075).rgb;
              vec3 cliffSide = texture2D(uCliffMap, vec2(vTerrainWorldPos.x * 0.7 + vTerrainWorldPos.z * 0.7, vTerrainWorldPos.y * 1.15) * 0.085).rgb;
-             cliffCol = mix(cliffTop, cliffSide, 0.65) * 0.94;
+             cliffCol = mix(cliffTop, cliffSide, 0.65) * 0.98;
            }
 
-           vec3 groundCol = mix(forestTex * 1.04, grassTex * 1.14, meadowW);
-           groundCol = mix(groundCol, pebbleTex * 1.02, bankW);
-           groundCol = mix(groundCol, dirtTex * vec3(1.22, 1.04, 0.76), smoothstep(0.05, 0.65, pathW) * 0.90);
-           vec3 lushTint = mix(vec3(0.88, 1.02, 0.82), diffuseColor.rgb * 1.72, 0.46);
+           // Soft painterly meadow-to-trail blending (warm greens, sunlit chartreuse & rich earthy trail)
+           float macroSun = 0.94 + 0.12 * sin(vTerrainWorldPos.x * 0.055) * cos(vTerrainWorldPos.z * 0.055);
+           vec3 meadowBase = grassTex * vec3(1.02, 1.06, 0.90) * macroSun;
+           vec3 groundCol = mix(forestTex * vec3(0.92, 1.02, 0.86), meadowBase, meadowW * 0.85 + 0.15);
+           groundCol = mix(groundCol, pebbleTex * 1.00, bankW);
+           groundCol = mix(groundCol, dirtTex * vec3(0.76, 0.56, 0.36), smoothstep(0.08, 0.72, pathW) * 0.94);
+           vec3 lushTint = mix(vec3(0.94, 1.04, 0.86), diffuseColor.rgb * 1.48, 0.34);
            diffuseColor.rgb = groundCol * lushTint;
 
-           // Zero-extra-tap biome tinting: rich golden wind-rippled desert dunes & warm beach sand!
-           float rippleSand = 0.93 + 0.07 * sin(vTerrainWorldPos.x * 1.6 + sin(vTerrainWorldPos.z * 0.8) * 2.2);
-           vec3 desertCol = vec3(0.76, 0.49, 0.19) * rippleSand;
-           vec3 beachCol  = vec3(0.84, 0.72, 0.46) * rippleSand;
-           diffuseColor.rgb = mix(diffuseColor.rgb, desertCol, desertW * (1.0 - rockMask * 0.65));
-           diffuseColor.rgb = mix(diffuseColor.rgb, beachCol, beachW * (1.0 - rockMask * 0.45));
-           diffuseColor.rgb = mix(diffuseColor.rgb, mix(cliffCol, vec3(0.68, 0.44, 0.28), desertW * 0.62), rockMask);
+           // Hand-painted rippled sand sampled strictly in desert / beach regions (0 extra cost in meadow!)
+           if (desertW + beachW > 0.01) {
+             vec3 sandTex = texture2D(uSandMap, vTerrainWorldPos.xz * 0.11).rgb;
+             vec3 desertCol = sandTex * vec3(1.02, 0.78, 0.48);
+             vec3 beachCol  = sandTex * vec3(1.04, 0.98, 0.82);
+             diffuseColor.rgb = mix(diffuseColor.rgb, desertCol, desertW * (1.0 - rockMask * 0.65));
+             diffuseColor.rgb = mix(diffuseColor.rgb, beachCol, beachW * (1.0 - rockMask * 0.45));
+           }
+           diffuseColor.rgb = mix(diffuseColor.rgb, mix(cliffCol, vec3(0.74, 0.50, 0.34), desertW * 0.62), rockMask);
 
            float greenArea = smoothstep(0.01, 0.14, diffuseColor.g - diffuseColor.b) * (1.0 - rockMask) * (1.0 - bankW * 0.8) * (1.0 - desertW) * (1.0 - beachW);
-           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.28, 0.94, 0.56), uAutumnAmount * greenArea * 0.65);
-           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.96, 1.14, 0.88), uSpringAmount * greenArea * 0.48);
+           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.26, 0.94, 0.56), uAutumnAmount * greenArea * 0.62);
+           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.98, 1.12, 0.86), uSpringAmount * greenArea * 0.42);
 
            float elevSnow = smoothstep(14.0, 32.0, vTerrainWorldPos.y) * 0.25;
            float upMask = smoothstep(0.48, 0.80, vTerrainWorldNormal.y);
            float seasonalSnow = clamp((uSnowAmount * 1.15 - 0.12 + elevSnow) * upMask, 0.0, 1.0);
            float noiseVar = sin(vTerrainWorldPos.x * 0.09) * cos(vTerrainWorldPos.z * 0.09) * 0.08;
            float snowMask = max(smoothstep(0.08, 0.72, seasonalSnow + noiseVar * uSnowAmount), permSnowW * smoothstep(0.32, 0.72, vTerrainWorldNormal.y));
-           vec3 snowCol = vec3(0.90, 0.94, 0.99);
+           vec3 snowCol = vec3(0.92, 0.96, 1.00);
            diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, clamp(snowMask, 0.0, 1.0));
 
-           // Damp darkened soil near shoreline & during rainfall
-           diffuseColor.rgb *= (1.0 - uWetness * 0.22 - bankW * 0.10);`
+           // Soft damp darkening near shoreline & during rainfall
+           diffuseColor.rgb *= (1.0 - uWetness * 0.18 - bankW * 0.08);`
         )
         .replace(
           '#include <normal_fragment_maps>',
@@ -233,8 +252,8 @@ export class TerrainSystem {
                vec3 nc = texture2D(uCliffNormal, vec2(vTerrainWorldPos.x * 0.7 + vTerrainWorldPos.z * 0.7, vTerrainWorldPos.y * 1.15) * 0.085).rgb * 2.0 - 1.0;
                float tSlope = 1.0 - clamp(vTerrainWorldNormal.y, 0.0, 1.0);
                float tRock = smoothstep(0.18, 0.40, tSlope);
-               vec2 nXY = mix(ng.xy * 0.18, np.xy * 0.36, vBiomeMask.y);
-               nXY = mix(nXY, nc.xy * 0.44, tRock);
+               vec2 nXY = mix(ng.xy * 0.14, np.xy * 0.30, vBiomeMask.y);
+               nXY = mix(nXY, nc.xy * 0.38, tRock);
                vec3 pertWorld = vec3(nXY.x, 0.0, nXY.y);
                vec3 pertView = (viewMatrix * vec4(pertWorld, 0.0)).xyz;
                normal = normalize(normal + pertView * nFade * (1.0 - uSnowAmount * 0.65));
@@ -248,19 +267,19 @@ export class TerrainSystem {
            float rRock = smoothstep(0.18, 0.40, rSlope);
            float texRough;
            if (uLowDetail > 0.75) {
-             texRough = mix(0.88, 0.62, vBiomeMask.y);
-             texRough = mix(texRough, 0.80, rRock);
+             texRough = mix(0.76, 0.62, vBiomeMask.y);
+             texRough = mix(texRough, 0.74, rRock);
            } else {
-             float rGrass = mix(0.86, texture2D(uGrassRough, vTerrainWorldPos.xz * 0.14).r, 0.32);
+             float rGrass = mix(0.74, texture2D(uGrassRough, vTerrainWorldPos.xz * 0.14).r, 0.24);
              float rPeb = texture2D(uPebbleRough, vTerrainWorldPos.xz * 0.24).r;
              float rClf = texture2D(uCliffRough, vec2(vTerrainWorldPos.x * 0.7 + vTerrainWorldPos.z * 0.7, vTerrainWorldPos.y * 1.15) * 0.085).r;
-             texRough = mix(clamp(rGrass, 0.78, 0.96), clamp(rPeb, 0.28, 0.85), vBiomeMask.y);
-             texRough = mix(texRough, clamp(rClf, 0.58, 0.94), rRock);
+             texRough = mix(clamp(rGrass, 0.64, 0.84), clamp(rPeb, 0.40, 0.80), vBiomeMask.y);
+             texRough = mix(texRough, clamp(rClf, 0.62, 0.85), rRock);
            }
-           roughnessFactor = texRough;
-           roughnessFactor = mix(roughnessFactor, 0.24, vBiomeMask.y * 0.55);
-           roughnessFactor = mix(roughnessFactor, 0.28, uWetness * 0.68);
-           roughnessFactor = mix(roughnessFactor, 0.56, uSnowAmount * 0.60);`
+           roughnessFactor = clamp(texRough, 0.60, 0.85);
+           roughnessFactor = mix(roughnessFactor, 0.28, vBiomeMask.y * 0.48);
+           roughnessFactor = mix(roughnessFactor, 0.30, uWetness * 0.64);
+           roughnessFactor = mix(roughnessFactor, 0.62, uSnowAmount * 0.55);`
         );
     };
 

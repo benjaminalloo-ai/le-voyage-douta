@@ -110,10 +110,10 @@ export class PlayerRig {
     this.blobShadow = createBlobShadow(0.72, 0.9);
     this.root.add(this.blobShadow);
 
-    // Minimal temporary placeholder hidden immediately once hero_outa.glb attaches
+    // Minimal temporary placeholder hidden immediately once hero_outa.glb attaches (smoothed segments)
     const fallback = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.32, 0.72, 6, 10),
-      new THREE.MeshStandardMaterial({ color: 0x6b3e24, roughness: 0.85 })
+      new THREE.CapsuleGeometry(0.32, 0.72, 12, 20),
+      new THREE.MeshStandardMaterial({ color: 0x9b623b, roughness: 0.76 })
     );
     fallback.position.y = 0.78;
     fallback.castShadow = true;
@@ -121,7 +121,7 @@ export class PlayerRig {
     this.body.add(this.placeholder);
 
     this.lanternBulb = new THREE.Mesh(
-      new THREE.SphereGeometry(0.11, 10, 8),
+      new THREE.SphereGeometry(0.11, 14, 12),
       new THREE.MeshBasicMaterial({ color: 0xffd578 })
     );
     this.lanternBulb.position.set(-0.42, 0.96, 0.25);
@@ -225,9 +225,9 @@ export class PlayerRig {
 
       if (nm === 'Outa_BrowCore') {
         const m = (mesh.material as THREE.MeshStandardMaterial).clone();
-        m.color.setHex(0x9b5a34);
-        m.emissive.setHex(0x281105);
-        m.emissiveIntensity = 0.32;
+        m.color.setHex(0xbd7546);
+        m.emissive.setHex(0x3b1a09);
+        m.emissiveIntensity = 0.34;
         m.roughness = 0.72;
         mesh.material = m;
         return;
@@ -239,24 +239,28 @@ export class PlayerRig {
         m.transparent = false;
         m.depthWrite = true;
         m.side = THREE.DoubleSide;
-        m.color.setHex(0xdc9664);
-        m.emissive.setHex(0x3a1908);
-        m.emissiveIntensity = 0.42;
-        m.roughness = 0.56;
+        // Rich warm chestnut + crisp golden rim so back hair reads clearly in Eco+ too!
+        m.color.setHex(0xe4a06e);
+        m.emissive.setHex(0x421d09);
+        m.emissiveIntensity = 0.26;
+        m.roughness = 0.68;
         m.metalness = 0.0;
-        m.envMapIntensity = 0.85;
+        m.envMapIntensity = 0.90;
         if (m.map) m.map.anisotropy = 4;
+        applyFakeSss(m, 0xffd28e, 0.54, this.sssBundles);
         mesh.material = m;
         return;
       }
 
       if (isFurBody) {
         const m = (mesh.material as THREE.MeshStandardMaterial).clone();
-        m.color.setHex(0xb87042);
-        m.emissive.setHex(0x2c1205);
-        m.emissiveIntensity = 0.25;
-        m.roughness = 0.88;
-        m.envMapIntensity = 0.65;
+        // Rich mahogany-chestnut + satin roughness (0.78) + crisp golden Fresnel contour rim
+        m.color.setHex(0xc98050);
+        m.emissive.setHex(0x3b1808);
+        m.emissiveIntensity = 0.24;
+        m.roughness = 0.78;
+        m.envMapIntensity = 0.85;
+        applyFakeSss(m, 0xffcf82, 0.62, this.sssBundles);
         mesh.material = m;
         // Attach real-time volumetric Shell Fur directly onto Outa_FurBody!
         this.shellFur?.dispose();
@@ -282,10 +286,10 @@ export class PlayerRig {
 
       if (isSkin) {
         const m = (mesh.material as THREE.MeshStandardMaterial).clone();
-        m.roughness = isFace ? 0.48 : 0.50;
-        m.envMapIntensity = 0.90;
-        const sssCol = nm.startsWith('Outa_Ear_') ? 0xff623b : nm === 'Outa_Tongue' ? 0xff4c5b : 0xff7652;
-        const sssStr = nm.startsWith('Outa_Ear_') ? 0.48 : isFace ? 0.34 : 0.24;
+        m.roughness = isFace ? 0.60 : 0.62;
+        m.envMapIntensity = 0.92;
+        const sssCol = nm.startsWith('Outa_Ear_') ? 0xff764a : nm === 'Outa_Tongue' ? 0xff5563 : 0xff9b74;
+        const sssStr = nm.startsWith('Outa_Ear_') ? 0.52 : isFace ? 0.38 : 0.34;
         applyFakeSss(m, sssCol, sssStr, this.sssBundles);
         mesh.material = m;
       }

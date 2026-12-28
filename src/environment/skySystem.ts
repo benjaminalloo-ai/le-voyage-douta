@@ -229,8 +229,8 @@ export class SkySystem {
     this.dome.name = 'Sky_Dome';
     scene.add(this.dome);
 
-    // Primary dynamic sun light tuned for sharp PCFSoftShadowMap relief sculpting
-    this.sunLight = new THREE.DirectionalLight(0xfff1cc, 2.75);
+    // Primary dynamic sun light tuned for soft PCFSoftShadowMap Pixar/BotW sculpting
+    this.sunLight = new THREE.DirectionalLight(0xfff3d4, 2.55);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.camera.near = 8;
     this.sunLight.shadow.camera.far = 210;
@@ -239,18 +239,19 @@ export class SkySystem {
     this.sunLight.shadow.camera.right = sc;
     this.sunLight.shadow.camera.top = sc;
     this.sunLight.shadow.camera.bottom = -sc;
-    this.sunLight.shadow.bias = -0.00035;
-    this.sunLight.shadow.normalBias = 0.028;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.032;
+    this.sunLight.shadow.radius = 3.2;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     scene.add(this.sunLight);
     scene.add(this.sunLight.target);
 
-    // Soft blue moonlight active at night
-    this.moonLight = new THREE.DirectionalLight(0x7ca7e8, 0.0);
+    // Soft pastel blue moonlight active at night
+    this.moonLight = new THREE.DirectionalLight(0x88b4f2, 0.0);
     scene.add(this.moonLight);
 
-    // Sky/ground hemisphere ambient fill balanced under PMREM IBL
-    this.hemiLight = new THREE.HemisphereLight(0x8ac4ff, 0x4b6e35, 0.85);
+    // Strengthened cyan-sky / soft green-ochre HemisphereLight for simulated GI bounce (no black shadows!)
+    this.hemiLight = new THREE.HemisphereLight(0x8ee2ff, 0x6b9444, 1.38);
     scene.add(this.hemiLight);
   }
 
@@ -276,38 +277,38 @@ export class SkySystem {
     this.colors.dayFactor = dayF;
     this.colors.sunsetFactor = sunsetF;
 
-    // Base sky palette blended cleanly for time of day
-    const zNight = new THREE.Color(0x0b1730);
-    const zDay = new THREE.Color(state.season === 'winter' ? 0x5c8dc4 : 0x3b8682);
-    const zSunset = new THREE.Color(0x4b589c);
+    // Base sky palette blended cleanly for time of day (Pixar / Zelda: BotW / Kena vibrancy!)
+    const zNight = new THREE.Color(0x102247);
+    const zDay = new THREE.Color(state.season === 'winter' ? 0x64a2e0 : 0x2f94ee);
+    const zSunset = new THREE.Color(0x5c70b8);
 
-    const hNight = new THREE.Color(0x182b4a);
-    const hDay = new THREE.Color(state.season === 'winter' ? 0xd8e6f4 : state.season === 'autumn' ? 0xeed9b4 : 0xbdd7b8);
-    const hSunset = new THREE.Color(0xf6a964);
+    const hNight = new THREE.Color(0x1e355c);
+    const hDay = new THREE.Color(state.season === 'winter' ? 0xddeefb : state.season === 'autumn' ? 0xf8dcb8 : 0xcbe9ff);
+    const hSunset = new THREE.Color(0xffb474);
 
-    const sDay = new THREE.Color(0xffebc2);
-    const sSunset = new THREE.Color(0xff964a);
+    const sDay = new THREE.Color(0xfff3d4);
+    const sSunset = new THREE.Color(0xffa452);
 
-    this.colors.zenith.copy(zNight).lerp(zDay, dayF).lerp(zSunset, sunsetF * 0.65);
-    this.colors.horizon.copy(hNight).lerp(hDay, dayF).lerp(hSunset, sunsetF * 0.88);
+    this.colors.zenith.copy(zNight).lerp(zDay, dayF).lerp(zSunset, sunsetF * 0.62);
+    this.colors.horizon.copy(hNight).lerp(hDay, dayF).lerp(hSunset, sunsetF * 0.90);
     this.colors.sunColor.copy(sDay).lerp(sSunset, sunsetF);
 
-    // Weather cloud cover & lush sunlit jungle mist density
+    // Weather cloud cover & airy atmospheric mist density
     let cloudTarget = 0.34;
-    let fogBase = 0.00285;
+    let fogBase = 0.0023;
     if (state.weather === 'breeze') {
       cloudTarget = 0.56;
-      fogBase = 0.0031;
+      fogBase = 0.0026;
     } else if (state.weather === 'fog') {
       cloudTarget = 0.72;
-      fogBase = 0.0052;
+      fogBase = 0.0046;
       this.colors.zenith.lerp(this.colors.horizon, 0.58);
     } else if (state.weather === 'rain') {
       cloudTarget = 0.90;
-      fogBase = 0.0038;
-      const rainGray = new THREE.Color(0x5f7872).multiplyScalar(0.35 + dayF * 0.7);
-      this.colors.zenith.lerp(rainGray, 0.62);
-      this.colors.horizon.lerp(rainGray, 0.50);
+      fogBase = 0.0034;
+      const rainGray = new THREE.Color(0x749099).multiplyScalar(0.42 + dayF * 0.68);
+      this.colors.zenith.lerp(rainGray, 0.58);
+      this.colors.horizon.lerp(rainGray, 0.46);
     }
 
     this.uniforms.uCloudCover.value = lerp(this.uniforms.uCloudCover.value, cloudTarget, clamp(dt * 1.4, 0, 1));
@@ -327,18 +328,18 @@ export class SkySystem {
       snapZ + sunDir.z * 92
     );
     this.sunLight.color.copy(this.colors.sunColor);
-    const weatherSunDim = state.weather === 'rain' ? 0.42 : state.weather === 'fog' ? 0.55 : 1.0;
-    this.sunLight.intensity = dayF * 2.85 * weatherSunDim;
+    const weatherSunDim = state.weather === 'rain' ? 0.48 : state.weather === 'fog' ? 0.62 : 1.0;
+    this.sunLight.intensity = dayF * 2.60 * weatherSunDim;
 
-    // Soft cool blue moonlight at night so forest silhouettes remain poetic & playable!
+    // Soft cool pastel blue moonlight at night so forest silhouettes remain poetic & playable!
     this.moonLight.position.set(-sunDir.x * 80, Math.max(25, -sunDir.y * 80), -sunDir.z * 80);
-    this.moonLight.intensity = starAlpha * 0.85;
+    this.moonLight.intensity = starAlpha * 0.92;
 
-    // Hemisphere ambient fill adapts cleanly alongside PMREM IBL!
-    const groundTint = state.season === 'winter' ? 0x8ea4b8 : state.season === 'autumn' ? 0x705633 : 0x4c7036;
-    this.hemiLight.color.copy(this.colors.zenith).lerp(new THREE.Color(0xffffff), 0.35);
-    this.hemiLight.groundColor.setHex(groundTint).lerp(new THREE.Color(0x1f2f42), starAlpha * 0.65);
-    this.hemiLight.intensity = lerp(0.42, 0.88, dayF) * (state.weather === 'rain' ? 0.85 : 1.0);
+    // Strengthened cyan-sky / soft green-ochre HemisphereLight simulating warm GI bounce!
+    const groundTint = state.season === 'winter' ? 0x9ab8d4 : state.season === 'autumn' ? 0xa37c42 : 0x6b9444;
+    this.hemiLight.color.copy(this.colors.zenith).lerp(new THREE.Color(0x9ce6ff), 0.52);
+    this.hemiLight.groundColor.setHex(groundTint).lerp(new THREE.Color(0x2d435c), starAlpha * 0.62);
+    this.hemiLight.intensity = lerp(0.62, 1.42, dayF) * (state.weather === 'rain' ? 0.90 : 1.0);
     this.iblSkyMat.uniforms.uGroundColor.value.copy(this.hemiLight.groundColor);
 
     // Re-bake live PMREMGenerator IBL whenever hour/season/weather changes noticeably!
@@ -351,11 +352,13 @@ export class SkySystem {
         this.iblEnvRT = nextRT;
         scene.environment = nextRT.texture;
       }
-      scene.environmentIntensity = lerp(0.35, 0.82, dayF) * (state.weather === 'rain' ? 0.78 : 1.0);
+      scene.environmentIntensity = lerp(0.42, 0.90, dayF) * (state.weather === 'rain' ? 0.82 : 1.0);
     }
 
-    // Atmospheric distance fog blends horizon seamlessly
-    this.colors.fogColor.copy(this.colors.horizon);
+    // Atmospheric FogExp2: pastel blue at noon, warm peach-gold at dawn/dusk!
+    const pastelDayFog = new THREE.Color(state.season === 'winter' ? 0xdbeefd : 0xc6e4fc);
+    const peachFog = new THREE.Color(0xffcfa0);
+    this.colors.fogColor.copy(this.colors.horizon).lerp(pastelDayFog, dayF * (1.0 - sunsetF) * 0.42).lerp(peachFog, sunsetF * 0.55);
     if (!scene.fog || !(scene.fog instanceof THREE.FogExp2)) {
       scene.fog = new THREE.FogExp2(this.colors.fogColor.getHex(), fogBase * fogMult);
     } else {

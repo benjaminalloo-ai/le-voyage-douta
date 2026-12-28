@@ -185,6 +185,38 @@ export function generateVillagerMii(
   return cfg;
 }
 
+/** Injects a lightweight warm Fresnel Rim Light contour so Mii characters pop crisply on mobile (including Eco+) */
+function applyMiiRimLight(mat: THREE.MeshStandardMaterial, rimHex: number, strength: number): void {
+  const rimCol = new THREE.Color(rimHex);
+  mat.customProgramCacheKey = () => `mii-rim-v12-${rimHex.toString(16)}-${Math.round(strength * 100)}`;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uRimColor = { value: rimCol };
+    shader.uniforms.uRimStrength = { value: strength };
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `
+        #include <common>
+        uniform vec3 uRimColor;
+        uniform float uRimStrength;
+        `
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        /* glsl */ `
+        {
+          vec3 rV = normalize(vViewPosition);
+          vec3 rN = normalize(normal);
+          float fres = pow(1.0 - max(0.0, dot(rN, rV)), 2.5);
+          outgoingLight += uRimColor * fres * uRimStrength;
+        }
+        #include <opaque_fragment>
+        `
+      );
+  };
+  mat.needsUpdate = true;
+}
+
 /**
  * Clones mii_avatar.glb, swaps visible modular parts (head/hair/eyes/brows/nose/mouth/outfit/accessory)
  * and tints ONLY the 7 named materials so every character looks unique with minimal RAM usage!
@@ -202,6 +234,7 @@ export function buildMiiInstance(proto: THREE.Object3D, cfg: MiiConfig, castShad
     Mii_Mat_Shoes: cfg.shoeColor,
     Mii_Mat_Accent: cfg.accentColor,
   };
+  const satinSet = new Set(['Mii_Mat_Skin', 'Mii_Mat_Hair', 'Mii_Mat_Top', 'Mii_Mat_Bottom', 'Mii_Mat_Shoes']);
 
   const toRemove: THREE.Object3D[] = [];
   const shouldKeep = (nm: string): boolean | null => {
@@ -243,6 +276,11 @@ export function buildMiiInstance(proto: THREE.Object3D, cfg: MiiConfig, castShad
         if (matCache.has(baseKey)) return matCache.get(baseKey)!;
         const cloned = (m as THREE.MeshStandardMaterial).clone();
         cloned.color.set(tintMap[baseKey]);
+        // V12 soft satin roughness (0.60-0.82) + subtle warm Fresnel contour rim light
+        if (satinSet.has(baseKey)) {
+          cloned.roughness = THREE.MathUtils.clamp(cloned.roughness, 0.60, 0.82);
+          applyMiiRimLight(cloned, baseKey === 'Mii_Mat_Skin' ? 0xffdfc4 : 0xffe8c2, baseKey === 'Mii_Mat_Hair' ? 0.34 : 0.28);
+        }
         matCache.set(baseKey, cloned);
         return cloned;
       };

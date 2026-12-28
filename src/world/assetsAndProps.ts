@@ -15,6 +15,7 @@ import {
 } from './terrainMath';
 import { seededRng, fbm2D } from '../core/noise';
 import type { ColliderCircle, QualityPreset, WorldState } from '../core/types';
+import { createVectorFernTexture, createPaintedMossStoneTexture } from './stylizedTextures';
 
 import type { ResourceId } from '../core/craftingData';
 
@@ -117,6 +118,9 @@ export class WorldAssets {
     uFoliageTint: { value: new THREE.Color(1, 1, 1) },
     uMapleTint: { value: new THREE.Color(1, 1, 1) },
     uPineSnow: { value: 0 },
+    uSunDir: { value: new THREE.Vector3(0.45, 0.72, -0.52).normalize() },
+    uSunColor: { value: new THREE.Color(0xfff3d4) },
+    uDayFactor: { value: 1.0 },
   };
 
   private baseFoliageColor = new THREE.Color(0xffffff);
@@ -235,9 +239,12 @@ export class WorldAssets {
 
   public async loadAndPopulate(
     quality: QualityPreset,
-    onProgress: (pct: number, label: string) => void
+    onProgress: (pct: number, label: string) => void,
+    isMobile = false
   ): Promise<void> {
     const loader = new GLTFLoader();
+    const maxAniso = isMobile ? 4 : 8;
+    const vectorFernTex = createVectorFernTexture(maxAniso);
     const assetNames = [
       // Core trees & V1 props (12)
       'oak_lod0',
@@ -403,8 +410,16 @@ export class WorldAssets {
             isSakuraBlossom ||
             isBambooLeaf ||
             isCedarNeedle;
+
+          // Replace legacy foreground fern texture with crisp high-res vector Bezier frond
+          if (name === 'fern') {
+            mat.map = vectorFernTex;
+            mat.color.setHex(0xffffff);
+            mat.normalMap = null;
+          }
+
           if (mat.alphaTest > 0 || mName.includes('sprig') || isGrass || isWillowCurtain || isFern || isJungleAlpha) {
-            mat.alphaTest = isGrass ? 0.45 : isJungleAlpha ? 0.36 : 0.42;
+            mat.alphaTest = isGrass ? 0.42 : name === 'fern' ? 0.32 : isJungleAlpha ? 0.36 : 0.40;
             mat.transparent = false;
             mat.side = THREE.DoubleSide;
             mat.depthWrite = true;
@@ -417,9 +432,14 @@ export class WorldAssets {
           if (isPhPlant || isPhFlower) {
             mat.side = THREE.DoubleSide;
           }
-          if (mat.map) mat.map.anisotropy = 8;
-          if (mat.normalMap) mat.normalMap.anisotropy = 8;
-          if (mat.roughnessMap) mat.roughnessMap.anisotropy = 8;
+          // Explicitly enforce smooth Linear mipmapped filtering + anisotropy (zero NearestFilter pixelation!)
+          for (const tex of [mat.map, mat.normalMap, mat.roughnessMap, mat.emissiveMap]) {
+            if (!tex) continue;
+            tex.magFilter = THREE.LinearFilter;
+            tex.minFilter = THREE.LinearMipmapLinearFilter;
+            tex.generateMipmaps = true;
+            tex.anisotropy = maxAniso;
+          }
 
           const isCrystal = mName.includes('crystal_emerald') || mName.includes('crystal_azure') || mName.includes('crystal_shards');
           const isWindowGlass = mName.includes('_window');
@@ -445,13 +465,13 @@ export class WorldAssets {
           } else if (mName.includes('glowmush_capsgold')) {
             mat.color.setHex(0xe59c2e);
             mat.emissive.setHex(0xd67c14);
-            mat.emissiveIntensity = 0.20;
-            mat.roughness = 0.52;
+            mat.emissiveIntensity = 0.24;
+            mat.roughness = 0.62;
           } else if (mName.includes('glowmush_capblue')) {
             mat.color.setHex(0x3894f5);
             mat.emissive.setHex(0x1f76e0);
-            mat.emissiveIntensity = 0.45;
-            mat.roughness = 0.42;
+            mat.emissiveIntensity = 0.48;
+            mat.roughness = 0.60;
           } else if (isLanternGlow) {
             mat.color.setHex(0xffc952);
             mat.emissive.setHex(0xff961e);
@@ -460,22 +480,42 @@ export class WorldAssets {
           } else if (isMetal) {
             mat.envMapIntensity = 1.35;
           } else if (isGrass) {
-            mat.roughness = 0.78;
-            this.injectWindAndSeasonShader(mat, true, false, true, false, true);
+            mat.roughness = 0.72;
+            mat.emissive.setHex(0x20380b);
+            mat.emissiveIntensity = 0.10;
+            this.injectWindAndSeasonShader(mat, true, false, true, false, true, false);
             this.foliageMats.push(mat);
           } else if (isSakuraBlossom) {
-            // Preserve crisp cherry-blossom pink across seasons, add soft breeze sway & snow!
-            this.injectWindAndSeasonShader(mat, false, false, false, false, true);
+            // Vivid Pixar cherry-blossom pink (prevents blown-out white canopy!)
+            mat.color.setHex(0xf490b4);
+            mat.roughness = 0.66;
+            mat.emissive.setHex(0x5c1c34);
+            mat.emissiveIntensity = 0.14;
+            this.injectWindAndSeasonShader(mat, false, false, false, false, true, true);
           } else if (isFlower) {
-            this.injectWindAndSeasonShader(mat, false, false, true, false, isPhFlower);
+            mat.roughness = 0.65;
+            mat.emissive.setHex(0x2c2a12);
+            mat.emissiveIntensity = 0.10;
+            this.injectWindAndSeasonShader(mat, false, false, true, false, isPhFlower, false);
           } else if (isMaple) {
-            this.injectWindAndSeasonShader(mat, true, false, false, true, false);
+            mat.roughness = 0.68;
+            mat.emissive.setHex(0x3b1a06);
+            mat.emissiveIntensity = 0.10;
+            this.injectWindAndSeasonShader(mat, true, false, false, true, false, true);
             this.foliageMats.push(mat);
           } else if (isPhPlant) {
-            mat.envMapIntensity = 0.85;
-            this.injectWindAndSeasonShader(mat, false, false, true, false, true);
+            // Lift dark olive photogrammetry ferns/broadleaves so foreground foliage sings like Kena/BotW!
+            mat.color.multiplyScalar(name === 'ph_fern' ? 1.24 : 1.18);
+            mat.roughness = 0.66;
+            mat.emissive.setHex(0x223b0d);
+            mat.emissiveIntensity = 0.11;
+            mat.envMapIntensity = 0.88;
+            this.injectWindAndSeasonShader(mat, false, false, true, false, true, false);
           } else if (isFoliage || isPine) {
-            this.injectWindAndSeasonShader(mat, isFoliage && !isReeds && !isBambooLeaf, isPine, isReeds || isFern, false, isWillowCurtain || isFern || isBambooLeaf || isCedarNeedle);
+            mat.roughness = isPine ? 0.72 : 0.66;
+            mat.emissive.setHex(isPine ? 0x13260f : 0x1d350a);
+            mat.emissiveIntensity = isPine ? 0.05 : 0.07;
+            this.injectWindAndSeasonShader(mat, isFoliage && !isReeds && !isBambooLeaf, isPine, isReeds || isFern, false, isWillowCurtain || isFern || isBambooLeaf || isCedarNeedle, false);
             if (isFoliage && !isBambooLeaf) this.foliageMats.push(mat);
           } else if (
             isRock ||
@@ -493,8 +533,12 @@ export class WorldAssets {
             mName.includes('crate') ||
             mName.includes('fence')
           ) {
-            mat.envMapIntensity = isRock ? 0.92 : 0.78;
+            // Soft stylized satin roughness (0.60 - 0.85, zero chalky flatness or hard plastic!)
+            mat.roughness = THREE.MathUtils.clamp(mat.roughness || 0.74, 0.62, 0.84);
+            mat.envMapIntensity = isRock ? 0.98 : 0.88;
             this.injectSnowShader(mat);
+          } else {
+            mat.roughness = THREE.MathUtils.clamp(mat.roughness || 0.72, 0.60, 0.85);
           }
 
           parts.push({ geometry: geom, material: mat, name: m.name, isFoliage, isPine, isGrass, isMaple, isFlower, isRock });
@@ -1227,6 +1271,47 @@ export class WorldAssets {
     onProgress(96, 'Écosystèmes du désert, plages, îles et cimes enneigées…');
     this.populateV11Biomes(loaded, rng);
 
+    // 10. V12 Soft rounded stylized mossy stones (high-segment SphereGeometry + organic sculpting + painted moss texture)
+    const smoothStoneGeo = new THREE.SphereGeometry(0.48, 18, 14);
+    const sp = smoothStoneGeo.attributes.position as THREE.BufferAttribute;
+    for (let vi = 0; vi < sp.count; vi++) {
+      const vx = sp.getX(vi);
+      const vy = sp.getY(vi);
+      const vz = sp.getZ(vi);
+      const n = 1.0 + 0.11 * Math.sin(vx * 5.2 + vy * 3.1) * Math.cos(vz * 4.8);
+      sp.setXYZ(vi, vx * n * 1.22, vy * n * 0.56, vz * n);
+    }
+    smoothStoneGeo.computeVertexNormals();
+    const smoothStoneMat = new THREE.MeshStandardMaterial({
+      map: createPaintedMossStoneTexture(maxAniso),
+      color: 0xffffff,
+      roughness: 0.78,
+      metalness: 0.0,
+      envMapIntensity: 0.85,
+    });
+    this.injectSnowShader(smoothStoneMat);
+    const stoneSpots: [number, number, number][] = [
+      [-3.8, 28.2, 0.95], [-4.5, 27.6, 0.58], [3.9, 27.4, 0.85], [4.7, 26.8, 0.52],
+      [-5.2, 23.4, 0.78], [5.4, 24.1, 0.92], [-2.9, 19.2, 0.65], [3.4, 18.8, 0.72],
+      [-6.8, 31.4, 1.10], [6.6, 31.0, 0.88], [-8.4, 21.8, 0.66], [8.2, 21.2, 0.76],
+      [-10.2, 29.6, 0.98], [10.4, 29.2, 0.64], [-1.8, 34.8, 0.55], [2.4, 34.4, 0.72],
+    ];
+    const stoneIM = new THREE.InstancedMesh(smoothStoneGeo, smoothStoneMat, stoneSpots.length);
+    stoneIM.name = 'Stylized_RoundedStones';
+    for (let i = 0; i < stoneSpots.length; i++) {
+      const [sx, sz, sc] = stoneSpots[i];
+      const sy = getTerrainHeight(sx, sz);
+      dummy.position.set(sx, sy - 0.08 * sc, sz);
+      dummy.rotation.set((rng() - 0.5) * 0.14, rng() * Math.PI * 2, (rng() - 0.5) * 0.14);
+      dummy.scale.setScalar(sc);
+      dummy.updateMatrix();
+      stoneIM.setMatrixAt(i, dummy.matrix);
+    }
+    stoneIM.instanceMatrix.needsUpdate = true;
+    stoneIM.castShadow = true;
+    stoneIM.receiveShadow = true;
+    this.group.add(stoneIM);
+
     onProgress(100, 'Prêt pour le voyage !');
   }
 
@@ -1828,8 +1913,11 @@ export class WorldAssets {
     isPine: boolean,
     isGrass = false,
     isMaple = false,
-    isBackfaceLit = false
+    isBackfaceLit = false,
+    isWarmBlossom = false
   ): void {
+    mat.customProgramCacheKey = () =>
+      `foliage-v12-${isFoliage ? 1 : 0}-${isPine ? 1 : 0}-${isGrass ? 1 : 0}-${isMaple ? 1 : 0}-${isBackfaceLit ? 1 : 0}-${isWarmBlossom ? 1 : 0}`;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.sharedUniforms.uTime;
       shader.uniforms.uWindStrength = this.sharedUniforms.uWindStrength;
@@ -1838,6 +1926,9 @@ export class WorldAssets {
       shader.uniforms.uFoliageTint = this.sharedUniforms.uFoliageTint;
       shader.uniforms.uMapleTint = this.sharedUniforms.uMapleTint;
       shader.uniforms.uPineSnow = this.sharedUniforms.uPineSnow;
+      shader.uniforms.uSunDir = this.sharedUniforms.uSunDir;
+      shader.uniforms.uSunColor = this.sharedUniforms.uSunColor;
+      shader.uniforms.uDayFactor = this.sharedUniforms.uDayFactor;
 
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -1886,6 +1977,9 @@ export class WorldAssets {
            uniform vec3 uFoliageTint;
            uniform vec3 uMapleTint;
            uniform float uPineSnow;
+           uniform vec3 uSunDir;
+           uniform vec3 uSunColor;
+           uniform float uDayFactor;
            varying vec3 vFoliageWPos;
            varying vec3 vFoliageWNorm;`
         );
@@ -1898,14 +1992,28 @@ export class WorldAssets {
            normal = normalize(mix(abs(normal), upView, 0.85));`
         );
       }
-      frag = frag.replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-           ${isMaple ? 'diffuseColor.rgb *= uMapleTint;' : isFoliage ? `diffuseColor.rgb *= uFoliageTint${isGrass ? ' * 1.24' : ''};` : ''}
-           float upS = smoothstep(${isPine ? '0.28' : '0.45'}, 0.85, ${isBackfaceLit ? '1.0' : 'vFoliageWNorm.y'});
-           float snowCap = clamp(${isPine ? 'uPineSnow' : 'uSnowAmount'} * upS * ${isGrass ? '0.86' : '0.78'}, 0.0, 0.88);
-           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.93, 0.98), snowCap);`
-      );
+      frag = frag
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+             ${isMaple ? 'diffuseColor.rgb *= uMapleTint;' : isFoliage ? `diffuseColor.rgb *= uFoliageTint${isGrass ? ' * 1.24' : ''};` : ''}
+             float upS = smoothstep(${isPine ? '0.28' : '0.45'}, 0.85, ${isBackfaceLit ? '1.0' : 'vFoliageWNorm.y'});
+             float snowCap = clamp(${isPine ? 'uPineSnow' : 'uSnowAmount'} * upS * ${isGrass ? '0.86' : '0.78'}, 0.0, 0.88);
+             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.90, 0.94, 0.99), snowCap);`
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `{
+             // Lightweight stylized subsurface scattering (SSS) & warm sun-side leaf glow!
+             vec3 sV = normalize(cameraPosition - vFoliageWPos);
+             vec3 sL = normalize(uSunDir);
+             float backT = pow(max(dot(-sV, sL), 0.0), 2.6);
+             float sunSide = 0.5 + 0.5 * dot(normalize(vFoliageWNorm), sL);
+             vec3 sssTint = ${isWarmBlossom ? 'vec3(1.0, 0.56, 0.62)' : 'vec3(0.62, 0.92, 0.24)'};
+             outgoingLight += uSunColor * sssTint * (backT * 0.24 + sunSide * 0.07) * uDayFactor * (1.0 - uSnowAmount * 0.55);
+           }
+           #include <opaque_fragment>`
+        );
       shader.fragmentShader = frag;
     };
   }
@@ -1939,7 +2047,7 @@ export class WorldAssets {
           '#include <color_fragment>',
           `#include <color_fragment>
            float upRock = smoothstep(0.50, 0.86, vSnowWNorm.y);
-           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.92, 0.98), clamp(uSnowAmount * upRock * 0.92, 0.0, 0.92));`
+           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.90, 0.94, 0.99), clamp(uSnowAmount * upRock * 0.92, 0.0, 0.92));`
         );
     };
   }
@@ -1950,13 +2058,18 @@ export class WorldAssets {
     playerPos: THREE.Vector3,
     state: WorldState,
     quality: QualityPreset,
-    dayFactor: number
+    dayFactor: number,
+    sunDir?: THREE.Vector3,
+    sunColor?: THREE.Color
   ): void {
     this.sharedUniforms.uTime.value = elapsed;
     this.sharedUniforms.uWindStrength.value = state.windStrength;
     this.sharedUniforms.uWindDir.value.set(Math.cos(state.windAngle), Math.sin(state.windAngle));
     this.sharedUniforms.uSnowAmount.value = state.snowAmount;
     this.sharedUniforms.uPineSnow.value = state.snowAmount;
+    this.sharedUniforms.uDayFactor.value = dayFactor;
+    if (sunDir) this.sharedUniforms.uSunDir.value.copy(sunDir);
+    if (sunColor) this.sharedUniforms.uSunColor.value.copy(sunColor);
 
     // Smooth seasonal foliage & maple tints
     // Dynamic day/night glow for emerald crystals, cottage windows & lantern posts (warm amber at night, crisp glass/gems in day!)

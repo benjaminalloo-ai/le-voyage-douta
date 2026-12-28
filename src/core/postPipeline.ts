@@ -60,26 +60,26 @@ const JUNGLE_GRADE_AND_RAYS_SHADER = {
         col += uSunColor * (accum / 12.0) * uIntensity * radialMask;
       }
 
-      // 2. Lush Jungle Image Filter: split-tone emerald-teal shadows & warm golden sunlit highlights!
+      // 2. Stylized Pixar / BotW / Kena Color Grade: luminous cyan-teal shadows & warm peach-gold sunlit highlights!
       float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      float shadowW = 1.0 - smoothstep(0.02, 0.38, lum);
-      float highW = smoothstep(0.35, 1.15, lum);
-      vec3 shadowTint = vec3(0.006, 0.018, 0.016) * (0.55 + uDayFactor * 0.45);
+      float shadowW = 1.0 - smoothstep(0.03, 0.42, lum);
+      float highW = smoothstep(0.38, 1.15, lum);
+      vec3 shadowTint = vec3(0.010, 0.022, 0.028) * (0.55 + uDayFactor * 0.45);
       col += shadowTint * shadowW;
-      col *= mix(vec3(1.0), vec3(1.07, 1.02, 0.89), highW * 0.65 * uDayFactor);
+      col *= mix(vec3(1.0), vec3(1.06, 1.02, 0.91), highW * 0.58 * uDayFactor);
 
-      // Gentle vibrance / saturation boost so azure crystals & emerald moss sing naturally
+      // Clean vibrance boost so emerald meadows, sakura blossoms & azure sky sing without clipping
       float g = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(vec3(g), col, 1.14);
+      col = mix(vec3(g), col, 1.18);
 
-      // Subtle photographic micro-contrast S-curve in HDR pre-ACES
+      // Gentle airy contrast curve
       col = max(col, vec3(0.0));
-      col = mix(col, pow(col, vec3(1.04)) * 1.04, 0.35);
+      col = mix(col, pow(col, vec3(1.02)) * 1.03, 0.25);
 
-      // Soft warm jungle vignette focusing the eye down the sunlit trail
+      // Subtle warm airy vignette (keeps frame bright like modern 3D animation)
       vec2 vc = vUv - 0.5;
-      float vig = 1.0 - dot(vc, vc) * 0.30;
-      col *= clamp(vig, 0.78, 1.0);
+      float vig = 1.0 - dot(vc, vc) * 0.16;
+      col *= clamp(vig, 0.88, 1.0);
 
       gl_FragColor = vec4(col, base.a);
     }
@@ -127,8 +127,8 @@ export class PhotorealPostPipeline {
       this.ensureGtaoPass();
     }
 
-    // Lush bloom tuned so glowing azure crystals, golden mushrooms & sunbeams radiate softly!
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(this.curW, this.curH), 0.24, 0.48, 0.80);
+    // Gentle stylized bloom so crystals, mushrooms & sunlit horizons glow softly without blowing out sky/sakura
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(this.curW, this.curH), 0.20, 0.45, 0.84);
     this.composer.addPass(this.bloomPass);
 
     this.godRaysPass = new ShaderPass(JUNGLE_GRADE_AND_RAYS_SHADER);

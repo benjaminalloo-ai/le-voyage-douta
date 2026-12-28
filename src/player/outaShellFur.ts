@@ -117,44 +117,44 @@ const FRAG_SHADER = /* glsl */ `
     vec3 V = normalize(cameraPosition - vWorldPos);
     vec3 L = normalize(uSunDir);
 
-    // Rich mahogany-chestnut fur palette in linear HDR (matches Outa Pixar portrait & Cycles lookdev!)
-    vec3 rootCol = vec3(0.082, 0.032, 0.012);
-    vec3 midCol  = vec3(0.285, 0.125, 0.046);
-    vec3 tipCol  = vec3(0.560, 0.275, 0.105);
+    // Rich warm chestnut-auburn fur palette in linear HDR (reads clearly from behind, Pixar style!)
+    vec3 rootCol = vec3(0.145, 0.062, 0.025);
+    vec3 midCol  = vec3(0.415, 0.195, 0.078);
+    vec3 tipCol  = vec3(0.700, 0.365, 0.155);
 
     vec3 furAlbedo = mix(rootCol, midCol, smoothstep(0.0, 0.48, vShellFrac));
     furAlbedo = mix(furAlbedo, tipCol, smoothstep(0.42, 1.0, vShellFrac));
-    furAlbedo *= mix(0.72, 1.28, strandShade);
+    furAlbedo *= mix(0.78, 1.30, strandShade);
 
     // Sun-kissed warm golden-auburn glow on the wild top crown crest
     float crownWarm = smoothstep(0.60, 0.96, vLocalPos.y) * smoothstep(0.22, 1.0, vShellFrac);
-    furAlbedo = mix(furAlbedo, furAlbedo * vec3(1.32, 1.18, 0.92), crownWarm * 0.62);
+    furAlbedo = mix(furAlbedo, furAlbedo * vec3(1.34, 1.20, 0.94), crownWarm * 0.64);
 
     // Gentle frost dusting in winter on upward outer fur tips
     float snowMask = smoothstep(0.32, 0.85, N.y) * smoothstep(0.35, 1.0, vShellFrac) * uSnow * 0.55;
-    furAlbedo = mix(furAlbedo, vec3(0.86, 0.91, 0.97), snowMask);
+    furAlbedo = mix(furAlbedo, vec3(0.88, 0.93, 0.99), snowMask);
 
-    // Fake internal self-shadow / AO (keeps deep shadows velvety without crushing to black!)
-    float shellAo = mix(0.42, 1.08, pow(vShellFrac, 0.62));
-    shellAo *= mix(0.82, 1.08, clumpMask);
+    // Fake internal self-shadow / AO (velvety warm chestnut shadows, zero black collapse)
+    float shellAo = mix(0.56, 1.12, pow(vShellFrac, 0.58));
+    shellAo *= mix(0.85, 1.08, clumpMask);
 
-    // Soft wrapped diffuse + generous ambient sky/ground bounce so shaded back fur stays rich chestnut
+    // Soft wrapped diffuse + generous cyan/ochre bounce so shaded back fur stays rich & lively
     float ndl = dot(N, L);
-    float wrapDiff = clamp((ndl + 0.52) / 1.52, 0.0, 1.0);
-    float dayScale = mix(0.24, 1.0, uDayFactor);
-    vec3 hemi = mix(uHemiGround * 1.15, uHemiSky * 1.12, clamp(N.y * 0.5 + 0.5, 0.0, 1.0)) * mix(0.32, 0.95, uDayFactor);
+    float wrapDiff = clamp((ndl + 0.58) / 1.58, 0.0, 1.0);
+    float dayScale = mix(0.32, 1.0, uDayFactor);
+    vec3 hemi = mix(uHemiGround * 1.35, uHemiSky * 1.25, clamp(N.y * 0.5 + 0.5, 0.0, 1.0)) * mix(0.38, 1.08, uDayFactor);
 
-    // Kajiya-Kay-style soft warm velvet sheen & directional golden backlight rim glow
-    float fresnel = pow(1.0 - max(0.0, dot(N, V)), 2.25);
-    float backLit = 0.45 + 0.55 * max(0.0, dot(-V, L));
-    float sheen = fresnel * smoothstep(0.14, 0.95, vShellFrac) * backLit;
+    // Prominent Pixar golden Fresnel rim contour separating hero cleanly from forest & desert
+    float fresnel = pow(1.0 - max(0.0, dot(N, V)), 2.1);
+    float backLit = 0.55 + 0.45 * max(0.0, dot(-V, L));
+    float sheen = fresnel * smoothstep(0.10, 0.95, vShellFrac) * backLit;
 
-    vec3 col = furAlbedo * shellAo * (hemi + uSunColor * wrapDiff * 1.16 * dayScale);
-    col += uSunColor * mix(vec3(1.0, 0.62, 0.30), vec3(1.0, 0.86, 0.56), crownWarm) * sheen * 0.82 * dayScale;
+    vec3 col = furAlbedo * shellAo * (hemi + uSunColor * wrapDiff * 1.14 * dayScale);
+    col += uSunColor * mix(vec3(1.0, 0.70, 0.36), vec3(1.0, 0.88, 0.58), crownWarm) * sheen * 1.08 * dayScale;
 
     // Slight cool night moonlight rim so Outa stays readable under stars
-    float nightRim = (1.0 - uDayFactor) * fresnel * 0.25 * vShellFrac;
-    col += vec3(0.45, 0.58, 0.88) * nightRim;
+    float nightRim = (1.0 - uDayFactor) * fresnel * 0.32 * vShellFrac;
+    col += vec3(0.52, 0.68, 0.96) * nightRim;
 
     // Match scene FogExp2 seamlessly
     float dist = length(cameraPosition - vWorldPos);
