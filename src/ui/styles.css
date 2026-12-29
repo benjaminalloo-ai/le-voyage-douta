@@ -3644,3 +3644,408 @@ body {
 .pad-btn.harvest.kind-upgrade {
   background: rgba(24, 96, 72, 0.90);
 }
+
+/* === V18: BIGGER TEXTS/BUTTONS, ATTACK BUTTON, MINIMAP ZOOM, WAYPOINT ARROW, ICON+QTY CRAFT & DIPLOMACY === */
+
+/* Enlarged HUD Typography & Top Bar Icons */
+.bar-txt,
+.status-pill,
+.tribe-pill,
+.crystal-counter,
+.cam-pill-btn {
+  font-size: 0.86rem !important;
+}
+.top-actions.wood-actions {
+  gap: 8px;
+}
+.icon-btn.wood-icon-btn {
+  width: 52px;
+  height: 52px;
+}
+.icon-btn.wood-icon-btn svg {
+  width: 26px;
+  height: 26px;
+}
+.wood-mini-pill {
+  padding: 4px 10px !important;
+}
+.tribe-pill:hover {
+  filter: brightness(1.15);
+  border-color: #ffcf40 !important;
+}
+
+/* Larger Action Pad & Always-Visible Attack Button */
+.action-pad {
+  gap: 10px;
+}
+.action-row {
+  gap: 10px;
+}
+.pad-btn {
+  width: 72px;
+  height: 72px;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+.pad-btn.small {
+  width: 54px;
+  height: 54px;
+}
+.pad-btn.harvest,
+.pad-btn.interact {
+  height: 54px;
+  min-height: 54px;
+  padding: 0 20px;
+  font-size: 0.96rem;
+  font-weight: 800;
+}
+.pad-btn.attack-always {
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, rgba(112, 54, 24, 0.92), rgba(58, 26, 14, 0.94));
+  border: 2.5px solid rgba(244, 198, 104, 0.82);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 240, 200, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.1s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.pad-btn.attack-always:active {
+  transform: scale(0.9);
+}
+.pad-btn.attack-always.has-target {
+  background: linear-gradient(145deg, rgba(188, 44, 58, 0.95), rgba(116, 20, 32, 0.96));
+  border-color: #ff9aa5;
+  box-shadow: 0 0 22px rgba(235, 68, 84, 0.65), 0 10px 24px rgba(0, 0, 0, 0.48);
+}
+.pad-btn.attack-always .atk-ico {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
+}
+
+.pad-btn.harvest.kind-boat,
+.pad-btn.harvest.kind-disembark {
+  background: rgba(16, 68, 92, 0.94);
+  color: #dcf8ff;
+}
+.pad-btn.harvest.kind-bench,
+.pad-btn.harvest.kind-table {
+  background: rgba(34, 72, 42, 0.94);
+  color: #e6ffdc;
+}
+.pad-btn.harvest.kind-workshop,
+.pad-btn.harvest.kind-diplomacy {
+  background: rgba(78, 52, 22, 0.94);
+  color: #fff2cf;
+}
+
+/* Minimap Zoom +/- Buttons */
+.mm-zoom-bar {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  z-index: 8;
+}
+.mm-zoom-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(244, 216, 142, 0.72);
+  background: rgba(16, 24, 26, 0.90);
+  color: #fff4d2;
+  font-size: 1.05rem;
+  font-weight: 900;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+}
+.mm-zoom-btn:active {
+  transform: scale(0.9);
+  background: rgba(244, 198, 104, 0.35);
+}
+
+.fullmap-clear-wp {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 207, 64, 0.65);
+  background: rgba(255, 207, 64, 0.16);
+  color: #ffe69a;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+/* Floating Waypoint Directional Arrow */
+.waypoint-arrow {
+  position: fixed;
+  top: calc(108px + var(--safe-t));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 10px;
+  border-radius: 999px;
+  background: rgba(18, 28, 30, 0.90);
+  border: 1.8px solid #ffcf40;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  z-index: 32;
+  pointer-events: auto;
+  backdrop-filter: blur(8px);
+}
+.banner {
+  top: calc(158px + var(--safe-t)) !important;
+}
+.wp-arrow-svg {
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.08s linear;
+}
+.wp-dist {
+  font-size: 0.92rem;
+  font-weight: 900;
+  color: #ffe89e;
+  letter-spacing: 0.02em;
+  min-width: 48px;
+}
+.wp-clear {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.10);
+  color: #fff;
+  font-size: 0.72rem;
+  cursor: pointer;
+  padding: 0;
+  line-height: 1;
+}
+
+/* Streamlined Icon+Qty Inventory & Construction Drawer */
+.craft-drawer {
+  width: min(440px, 94vw);
+}
+.craft-head {
+  font-size: 0.98rem;
+}
+.inv-grid.inv-icons-only {
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+.inv-grid.inv-icons-only .inv-slot {
+  min-height: 54px;
+  padding: 6px 4px;
+  border-radius: 12px;
+  position: relative;
+}
+.inv-grid.inv-icons-only .inv-qty {
+  font-size: 0.90rem;
+  font-weight: 900;
+  margin-top: 2px;
+}
+.inv-grid.inv-icons-only .inv-ico svg {
+  width: 30px;
+  height: 30px;
+}
+.craft-drawer .chip {
+  font-size: 0.84rem;
+  min-height: 40px;
+  font-weight: 800;
+}
+.craft-drawer .filter-row {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  gap: 5px;
+}
+.filter-chip {
+  font-size: 0.76rem;
+  padding: 6px 10px;
+}
+.trade-row strong {
+  font-size: 0.92rem;
+}
+.cost-row {
+  gap: 6px;
+  margin-top: 6px;
+  align-items: center;
+}
+.cost-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 9px;
+  font-size: 0.84rem;
+  font-weight: 900;
+  border: 1px solid rgba(240, 98, 119, 0.45);
+  background: rgba(240, 98, 119, 0.16);
+  color: #ffc5cd;
+}
+.cost-tag.ok {
+  border-color: rgba(76, 214, 158, 0.55);
+  background: rgba(76, 194, 156, 0.18);
+  color: #c2ffe2;
+}
+.cost-tag.out-tag {
+  border-color: rgba(255, 207, 64, 0.65);
+  background: rgba(255, 207, 64, 0.18);
+  color: #ffe99c;
+}
+.craft-action {
+  min-height: 44px;
+  padding: 8px 15px;
+  font-size: 0.88rem;
+  border-radius: 11px;
+}
+.recipe-ico-box {
+  width: 48px;
+  height: 48px;
+}
+
+/* AI Tribe Diplomacy & Barter Modal */
+.diplomacy-card {
+  max-width: 500px;
+}
+.diplo-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 68vh;
+  overflow-y: auto;
+}
+.diplo-tribe-card {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+.diplo-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.diplo-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  display: inline-block;
+}
+.diplo-head strong {
+  font-size: 0.96rem;
+  flex: 1;
+}
+.diplo-status {
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+.diplo-status.peace {
+  background: rgba(76, 194, 156, 0.22);
+  color: #b4ffe0;
+}
+.diplo-status.war {
+  background: rgba(235, 68, 84, 0.25);
+  color: #ffc5cc;
+}
+.diplo-rel-btn {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: none;
+  font-size: 0.80rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.diplo-rel-btn.to-war {
+  background: rgba(235, 68, 84, 0.82);
+  color: #fff;
+}
+.diplo-rel-btn.to-peace {
+  background: rgba(76, 194, 156, 0.88);
+  color: #0e221b;
+}
+.diplo-offers {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.diplo-offer-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+  cursor: pointer;
+  opacity: 0.45;
+}
+.diplo-offer-btn.ok {
+  opacity: 1;
+  border-color: rgba(244, 198, 104, 0.65);
+  background: rgba(244, 198, 104, 0.14);
+}
+.diplo-offer-btn.ok:hover {
+  background: rgba(244, 198, 104, 0.26);
+}
+.ico-qty {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.94rem;
+  font-weight: 900;
+}
+.ico-qty.gain {
+  color: #9cffc8;
+}
+.diplo-arrow {
+  color: #f4c668;
+  font-weight: 900;
+}
+.diplo-war-note {
+  font-size: 0.82rem;
+  color: #ffb8c0;
+  padding: 4px 0;
+}
+
+/* Mobile landscape & tablet touch ergonomics */
+@media (max-height: 460px) {
+  .icon-btn.wood-icon-btn {
+    width: 42px;
+    height: 42px;
+  }
+  .pad-btn.attack-always {
+    width: 60px;
+    height: 60px;
+  }
+  .waypoint-arrow {
+    top: calc(56px + var(--safe-t));
+  }
+  .mm-zoom-btn {
+    width: 24px;
+    height: 24px;
+    font-size: 0.95rem;
+  }
+}
+

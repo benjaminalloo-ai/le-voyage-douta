@@ -238,46 +238,35 @@ export function generateVillagerMii(
   const cfg = randomizeMiiConfig(
     tribeId > 0 ? (enemyTier === 'chief' ? 'Chef' : enemyTier === 'brute' ? 'Brute' : enemyTier === 'archer' ? 'Archer' : 'Rôdeur') : undefined
   );
-  if (tribeId > 0 && tribeColorHex !== undefined) {
-    const col = `#${tribeColorHex.toString(16).padStart(6, '0')}`;
+  // Cohesive clan uniforms + mandatory shared team-colored accessory (scarf + accent)!
+  const col = tribeColorHex !== undefined ? `#${tribeColorHex.toString(16).padStart(6, '0')}` : '#28b88a';
+  if (tribeId > 0) {
+    // Each AI clan shares ONE distinctive uniform style
+    const clanOutfit: MiiOutfit = tribeId === 1 ? 'ranger' : tribeId === 2 ? 'kimono' : 'armor';
+    cfg.outfit = enemyTier === 'chief' ? 'armor' : clanOutfit;
     cfg.topColor = col;
-    cfg.accentColor = enemyTier === 'chief' ? '#f5c542' : col;
-    cfg.outfit = enemyTier === 'brute' || enemyTier === 'chief' ? 'armor' : enemyTier === 'archer' ? 'ranger' : 'tunic';
+    cfg.bottomColor = tribeId === 1 ? '#2e3438' : tribeId === 2 ? '#232030' : '#3d2c20';
+    cfg.accentColor = col; // matching scarf/belt/trim in clan color!
     cfg.eyeStyle = 'sharp';
     cfg.browStyle = 'thick';
     cfg.mouthStyle = enemyTier === 'chief' ? 'open' : 'neutral';
-    cfg.accessory = enemyTier === 'chief' ? 'crown' : enemyTier === 'archer' ? 'mask' : 'headband';
-    cfg.backAccessory = enemyTier === 'scout' ? 'scarf' : 'none';
+    cfg.accessory = enemyTier === 'chief' ? 'crown' : tribeId === 2 ? 'mask' : 'headband';
+    cfg.backAccessory = 'scarf';
     const b: MiiBeardStyle = enemyTier === 'chief' ? 'long' : enemyTier === 'brute' ? 'short' : 'none';
     cfg.beard = b !== 'none';
     cfg.beardStyle = b;
   } else {
-    if (role === 'lumberjack') {
-      cfg.topColor = '#c97c38';
-      cfg.outfit = Math.random() < 0.5 ? 'explorer' : 'tunic';
-      cfg.backAccessory = 'backpack';
-      cfg.accessory = Math.random() < 0.5 ? 'headband' : 'none';
-    } else if (role === 'stonemason') {
-      cfg.topColor = '#6f8594';
-      cfg.outfit = 'armor';
-      cfg.accentColor = '#c6d1d9';
-      cfg.backAccessory = 'none';
-    } else if (role === 'herbalist') {
-      cfg.topColor = '#46ad72';
-      cfg.outfit = Math.random() < 0.45 ? 'kimono' : Math.random() < 0.7 ? 'dress' : 'tunic';
-      cfg.accessory = 'hat';
-      cfg.backAccessory = 'scarf';
-    } else if (role === 'fisher') {
-      cfg.topColor = '#3a8cc4';
-      cfg.outfit = Math.random() < 0.5 ? 'explorer' : 'tunic';
-      cfg.accessory = 'hat';
-      cfg.backAccessory = 'backpack';
-    } else if (role === 'guard') {
-      cfg.topColor = '#28a88d';
-      cfg.outfit = Math.random() < 0.45 ? 'ranger' : 'armor';
-      cfg.accentColor = '#f4c668';
-      cfg.accessory = 'headband';
-      cfg.backAccessory = 'scarf';
+    // Player's clan: unified explorer/ranger style wearing player's chosen Team Color accessory!
+    cfg.outfit = role === 'guard' ? 'ranger' : role === 'stonemason' ? 'armor' : role === 'herbalist' ? 'tunic' : 'explorer';
+    cfg.accentColor = col; // matching headband/scarf/trim!
+    cfg.backAccessory = 'scarf';
+    cfg.accessory = role === 'fisher' || role === 'herbalist' ? 'hat' : 'headband';
+    if (role === 'lumberjack') cfg.topColor = '#a86b38';
+    else if (role === 'stonemason') cfg.topColor = '#6f8594';
+    else if (role === 'herbalist') cfg.topColor = '#46ad72';
+    else if (role === 'fisher') cfg.topColor = '#3a8cc4';
+    else {
+      cfg.topColor = col;
       cfg.eyeStyle = 'sharp';
     }
   }

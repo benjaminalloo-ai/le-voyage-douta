@@ -34,6 +34,7 @@ import { CraftUI } from './ui/craftUi';
 import { GtaMinimap } from './ui/minimap';
 import { MiiCreatorModal } from './ui/miiCreator';
 import { MpModal } from './ui/mpModal';
+import { DiplomacyModal } from './ui/diplomacyModal';
 import { DEFAULT_OUTA_CONFIG, type MiiConfig } from './player/miiSystem';
 import {
   createSlotId,
@@ -44,7 +45,7 @@ import {
   type FullGameSave,
 } from './gameplay/saveManager';
 import { MultiplayerManager } from './multiplayer/mpManager';
-import { ACTIVE_WORLD_ID, IS_NAMAQUALAND } from './world/terrainMath';
+import { ACTIVE_WORLD_ID, getTerrainHeight, getWaterSurfaceHeight, IS_NAMAQUALAND } from './world/terrainMath';
 import { BLOCK_DEF_MAP, VoxelBlockSystem } from './world/voxelBlocks';
 
 const SEASON_ORDER: SeasonId[] = ['spring', 'summer', 'autumn', 'winter'];
@@ -306,6 +307,12 @@ async function bootstrap() {
   let currentTarget: TargetableInfo | null = null;
   let currentCrate: PlacedBuildingRecord | null = null;
   let currentUpgradeBuilding: PlacedBuildingRecord | null = null;
+  let currentBoatUid: string | null = null;
+  let boardingBoatUid: string | null = null;
+  let currentUsable: { rec: PlacedBuildingRecord; recipe: CraftRecipe } | null = null;
+  let currentDiplomacyTribeId: number | null = null;
+  let weatherAutoTimer = 95;
+  let tableCooldownUntil = 0;
   let activeHarvest: {
     node: HarvestNode;
     elapsed: number;
@@ -399,6 +406,7 @@ async function bootstrap() {
   const syncHeldTool = () => {
     const eq = crafting.getEquippedTool();
     player.rig.setHeldTool(eq?.def.modelKey ?? null);
+    hud.setEquippedWeaponIcon(eq?.def.id ?? null, Boolean(currentTarget));
   };
 
   const spawnVillagersForBuilding = (rec: PlacedBuildingRecord, recipe: CraftRecipe) => {
@@ -427,7 +435,7 @@ async function bootstrap() {
         const teamHex = new THREE.Color(state.teamColor).getHex();
         tribes.spawnVillager(0, 'guard', recX + 3.4, recZ + 2.8, teamHex, uid);
       }
-      hud.showToast('Amélioration terminée !', `${recipe.name} Nv.${level}`, 'PV max & rendement augmentés !', 3.4);
+      hud.showToast('Amélioration terminée !', `${recipe.name} Nv.${level}`, 'Nouveau modèle & PV max !', 3.4);
     }
     if (craftUi.isOpen()) craftUi.render();
     scheduleAutoSave();
@@ -472,6 +480,65 @@ async function bootstrap() {
       }
     }
     return best;
+  };
+
+  const findNearestBoat = (x: number, z: number, maxDist = 6.2): string | null => {
+    let best: string | null = null;
+    let bestD = maxDist;
+    for (const boat of placement.getBoatInstances()) {
+      const d = Math.hypot(boat.x - x, boat.z - z);
+      if (d < bestD) {
+        bestD = d;
+        best = boat.uid;
+      }
+    }
+    return best;
+  };
+
+  const findNearestUsable = (x: number, z: number, maxDist = 4.6): { rec: PlacedBuildingRecord; recipe: CraftRecipe } | null => {
+    let best: { rec: PlacedBuildingRecord; recipe: CraftRecipe } | null = null;
+    let bestD = maxDist;
+    for (const b of crafting.buildings) {
+      if ((b.buildProgress ?? 1) < 1) continue;
+      const r = RECIPE_MAP[b.recipeId];
+      if (!r || (!r.isUsable && !r.isWorkshop)) continue;
+      if (r.isStorageCrate) continue;
+      const d = Math.hypot(b.x - x, b.z - z);
+      if (d < bestD) {
+        bestD = d;
+        best = { rec: b, recipe: r };
+      }
+    }
+    return best;
+  };
+
+  const disembarkBoat = () => {
+    if (!boardingBoatUid) return;
+    const boat = placement.getBoatInstances().find((b) => b.uid === boardingBoatUid);
+    boardingBoatUid = null;
+    if (boat) {
+      // Find nearest dry shore within 12m, else step beside the boat
+      let sx = boat.x;
+      let sz = boat.z;
+      for (let r = 2.5; r <= 12; r += 2) {
+        let found = false;
+        for (let k = 0; k < 12; k++) {
+          const a = (k / 12) * Math.PI * 2;
+          const tx = boat.x + Math.cos(a) * r;
+          const tz = boat.z + Math.sin(a) * r;
+          const wy = getWaterSurfaceHeight(tx, tz);
+          if (wy === null || getTerrainHeight(tx, tz) > wy + 0.15) {
+            sx = tx;
+            sz = tz;
+            found = true;
+            break;
+          }
+        }
+        if (found) break;
+      }
+      player.teleport(sx, sz);
+    }
+    hud.showToast('Débarqué', 'Retour sur la terre ferme', 'Bonne exploration !', 1.8);
   };
 
   const notifyPlayerLevelUp = (newLevel: number) => {
@@ -577,6 +644,96 @@ async function bootstrap() {
     return true;
   };
 
+  const performAttackAction = () => {
+    if (placement.activeRecipe) return;
+    if (fishing.phase !== 'idle') {
+      performContextAction();
+      return;
+    }
+    player.rig.triggerSwing();
+    if (!currentTarget) {
+      // Allow swinging weapon freely anytime (and casting rod if near water!)
+      const eq = crafting.getEquippedTool();
+      if (eq?.def.canFish && canCastFishSpot) {
+        fishing.cast(canCastFishSpot);
+        hud.showToast('Pêche lancée', 'Patientez…', 'Appuyez quand le bouchon plonge !', 2.2);
+      } else {
+        sound.playHarvest('wood');
+      }
+      return;
+    }
+    const dmg = crafting.getMeleeDamage();
+    const wear = crafting.getEquippedTool() ? crafting.useEquippedTool(1) : {};
+    syncHeldTool();
+    sound.playHarvest('stone');
+    const ANIMAL_LOOT: Record<AnimalKind, { label: string; meat: number; leather: number; wool?: number; flint?: number; crystal?: number; xp: number }> = {
+      rabbit: { label: 'Lapin chassé !', meat: 1, leather: 1, xp: 20 },
+      boar: { label: 'Sanglier chassé !', meat: 2, leather: 2, xp: 36 },
+      deer: { label: 'Cerf chassé !', meat: 2, leather: 2, xp: 32 },
+      fox: { label: 'Renard chassé !', meat: 1, leather: 2, xp: 28 },
+      sheep: { label: 'Mouton tondu !', meat: 1, leather: 0, wool: 2, xp: 24 },
+      wolf: { label: 'Loup gris vaincu !', meat: 2, leather: 2, flint: 1, xp: 48 },
+      bear: { label: 'Ours brun terrassé !', meat: 3, leather: 2, crystal: 1, xp: 95 },
+      camel: { label: 'Dromadaire chassé !', meat: 3, leather: 3, xp: 45 },
+      crab: { label: 'Crabe corail attrapé !', meat: 1, leather: 0, flint: 1, xp: 24 },
+      goat: { label: 'Bouquetin chassé !', meat: 2, leather: 1, wool: 2, xp: 40 },
+    };
+    tribes.attackTarget(currentTarget, dmg, player.position.x, player.position.z, {
+      onHitFx: (hx, hy, hz, col) => assets.burst(new THREE.Vector3(hx, hy, hz), col, 14),
+      onKillAnimal: (kind) => {
+        const loot = ANIMAL_LOOT[kind];
+        if (loot.meat) crafting.addResource('meat', loot.meat);
+        if (loot.leather) crafting.addResource('leather', loot.leather);
+        if (loot.wool) crafting.addResource('wool', loot.wool);
+        if (loot.flint) crafting.addResource('flint', loot.flint);
+        if (loot.crystal) crafting.addResource('crystal', loot.crystal);
+        const pLvl = crafting.gainPlayerXp(loot.xp);
+        if (pLvl) notifyPlayerLevelUp(crafting.playerLevel);
+        else {
+          const parts: string[] = [];
+          if (loot.meat) parts.push(`+${loot.meat} Viande`);
+          if (loot.leather) parts.push(`+${loot.leather} Cuir`);
+          if (loot.wool) parts.push(`+${loot.wool} Laine`);
+          if (loot.flint) parts.push(`+${loot.flint} Silex`);
+          if (loot.crystal) parts.push(`+${loot.crystal} Cristal`);
+          hud.showToast(
+            loot.label,
+            parts.join(' · '),
+            wear.brokeName ? `${wear.brokeName} s’est brisée` : 'Idéal pour soigner ou bâtir',
+            2.8
+          );
+        }
+        if (craftUi.isOpen()) craftUi.render();
+      },
+      onKillEnemy: () => {
+        crafting.addResource('flint', 1);
+        crafting.addResource('wood', 2);
+        crafting.addResource('meat', 1);
+        crafting.addResource('rope', 1);
+        const pLvl = crafting.gainPlayerXp(55);
+        sound.playDiscoverChime();
+        if (pLvl) notifyPlayerLevelUp(crafting.playerLevel);
+        else hud.showToast('Guerrier vaincu !', '+2 Bois · +1 Silex · +1 Corde · +1 Viande', 'Poursuivez vers le Centre rival', 2.8);
+        if (craftUi.isOpen()) craftUi.render();
+      },
+      onDestroyHq: (tribe) => {
+        crafting.addResource('crystal', 2);
+        crafting.addResource('plank', 4);
+        crafting.addResource('cut_stone', 3);
+        const pLvl = crafting.gainPlayerXp(95);
+        sound.playLevelUp();
+        assets.burst(new THREE.Vector3(tribe.hqX, 2.5, tribe.hqZ), tribe.color, 36);
+        if (pLvl) notifyPlayerLevelUp(crafting.playerLevel);
+        else hud.showToast('Centre détruit !', `${tribe.name} éliminée !`, `Restantes : ${tribes.getAliveEnemyCount()}`, 4.0);
+        if (craftUi.isOpen()) craftUi.render();
+        checkVictory();
+      },
+    });
+    if (wear.brokeName) {
+      hud.showToast('Outil cassé', wear.brokeName, 'Forgez-en un autre dans Outils', 2.4);
+    }
+  };
+
   const performContextAction = () => {
     if (placement.activeRecipe) return;
     if (voxelBlocks.buildMode) {
@@ -610,79 +767,35 @@ async function bootstrap() {
       return;
     }
 
-    // 2. Attack animal / enemy warrior / enemy tribe totem HQ
-    if (currentTarget) {
-      player.rig.triggerSwing();
-      const dmg = crafting.getMeleeDamage();
-      const wear = crafting.getEquippedTool() ? crafting.useEquippedTool(1) : {};
-      syncHeldTool();
-      sound.playHarvest('stone');
-      const ANIMAL_LOOT: Record<AnimalKind, { label: string; meat: number; leather: number; wool?: number; flint?: number; crystal?: number; xp: number }> = {
-        rabbit: { label: 'Lapin chassé !', meat: 1, leather: 1, xp: 20 },
-        boar: { label: 'Sanglier chassé !', meat: 2, leather: 2, xp: 36 },
-        deer: { label: 'Cerf chassé !', meat: 2, leather: 2, xp: 32 },
-        fox: { label: 'Renard chassé !', meat: 1, leather: 2, xp: 28 },
-        sheep: { label: 'Mouton tondu !', meat: 1, leather: 0, wool: 2, xp: 24 },
-        wolf: { label: 'Loup gris vaincu !', meat: 2, leather: 2, flint: 1, xp: 48 },
-        bear: { label: 'Ours brun terrassé !', meat: 3, leather: 2, crystal: 1, xp: 95 },
-        camel: { label: 'Dromadaire chassé !', meat: 3, leather: 3, xp: 45 },
-        crab: { label: 'Crabe corail attrapé !', meat: 1, leather: 0, flint: 1, xp: 24 },
-        goat: { label: 'Bouquetin chassé !', meat: 2, leather: 1, wool: 2, xp: 40 },
-      };
-      tribes.attackTarget(currentTarget, dmg, player.position.x, player.position.z, {
-        onHitFx: (hx, hy, hz, col) => assets.burst(new THREE.Vector3(hx, hy, hz), col, 14),
-        onKillAnimal: (kind) => {
-          const loot = ANIMAL_LOOT[kind];
-          if (loot.meat) crafting.addResource('meat', loot.meat);
-          if (loot.leather) crafting.addResource('leather', loot.leather);
-          if (loot.wool) crafting.addResource('wool', loot.wool);
-          if (loot.flint) crafting.addResource('flint', loot.flint);
-          if (loot.crystal) crafting.addResource('crystal', loot.crystal);
-          const pLvl = crafting.gainPlayerXp(loot.xp);
-          if (pLvl) notifyPlayerLevelUp(crafting.playerLevel);
-          else {
-            const parts: string[] = [];
-            if (loot.meat) parts.push(`+${loot.meat} Viande`);
-            if (loot.leather) parts.push(`+${loot.leather} Cuir`);
-            if (loot.wool) parts.push(`+${loot.wool} Laine`);
-            if (loot.flint) parts.push(`+${loot.flint} Silex`);
-            if (loot.crystal) parts.push(`+${loot.crystal} Cristal`);
-            hud.showToast(
-              loot.label,
-              parts.join(' · '),
-              wear.brokeName ? `${wear.brokeName} s’est brisée` : 'Idéal pour soigner ou bâtir',
-              2.8
-            );
-          }
-          if (craftUi.isOpen()) craftUi.render();
-        },
-        onKillEnemy: () => {
-          crafting.addResource('flint', 1);
-          crafting.addResource('wood', 2);
-          crafting.addResource('meat', 1);
-          crafting.addResource('rope', 1);
-          const pLvl = crafting.gainPlayerXp(55);
-          sound.playDiscoverChime();
-          if (pLvl) notifyPlayerLevelUp(crafting.playerLevel);
-          else hud.showToast('Guerrier vaincu !', '+2 Bois · +1 Silex · +1 Corde · +1 Viande', 'Poursuivez vers le Centre rival', 2.8);
-          if (craftUi.isOpen()) craftUi.render();
-        },
-        onDestroyHq: (tribe) => {
-          crafting.addResource('crystal', 2);
-          crafting.addResource('plank', 4);
-          crafting.addResource('cut_stone', 3);
-          const pLvl = crafting.gainPlayerXp(95);
-          sound.playLevelUp();
-          assets.burst(new THREE.Vector3(tribe.hqX, 2.5, tribe.hqZ), tribe.color, 36);
-          if (pLvl) notifyPlayerLevelUp(crafting.playerLevel);
-          else hud.showToast('Centre détruit !', `${tribe.name} éliminée !`, `Restantes : ${tribes.getAliveEnemyCount()}`, 4.0);
-          if (craftUi.isOpen()) craftUi.render();
-          checkVictory();
-        },
-      });
-      if (wear.brokeName) {
-        hud.showToast('Outil cassé', wear.brokeName, 'Forgez-en un autre dans Outils', 2.4);
+    // 1b. Boat disembark when aboard!
+    if (boardingBoatUid) {
+      if (canCastFishSpot && crafting.getEquippedTool()?.def.canFish) {
+        fishing.cast(canCastFishSpot, 2.0);
+        hud.showToast('Pêche en bateau !', 'Morsure 2× plus rapide', 'Appuyez dès que le bouchon plonge', 2.2);
+      } else {
+        disembarkBoat();
       }
+      return;
+    }
+
+    // 2. Attack animal / enemy warrior / enemy tribe totem HQ (if at war or animal)
+    if (currentTarget) {
+      performAttackAction();
+      return;
+    }
+
+    // 2b. Board nearby completed fishing boat!
+    if (currentBoatUid) {
+      boardingBoatUid = currentBoatUid;
+      sound.playDiscoverChime();
+      hud.showToast('À bord !', 'Bateau de pêche', 'ZQSD/joystick pour naviguer · pêche 2× rapide', 2.6);
+      return;
+    }
+
+    // 2c. Open Diplomacy & Barter when near a peaceful rival HQ!
+    if (currentDiplomacyTribeId !== null) {
+      sound.unlock();
+      diplomacyModal.open(tribes.enemyTribes);
       return;
     }
 
@@ -691,6 +804,36 @@ async function bootstrap() {
       sound.unlock();
       craftUi.openCrate(currentCrate.uid, RECIPE_MAP[currentCrate.recipeId]?.name ?? 'Caisse de stockage');
       return;
+    }
+
+    // 3a. Use village objects (Bench rest, Table banquet, Workshop open!)
+    if (currentUsable) {
+      const { recipe } = currentUsable;
+      if (recipe.isUsable === 'bench') {
+        const gained = crafting.heal(30);
+        sound.playHarvest('plant');
+        assets.burst(player.position, '#56df94', 12);
+        hud.showToast('Repos sur le banc', gained > 0 ? `+${gained} PV` : 'En pleine forme !', 'Vous reprenez votre souffle', 2.0);
+        return;
+      }
+      if (recipe.isUsable === 'table') {
+        if (elapsed < tableCooldownUntil) {
+          hud.showToast('Table de banquet', 'Bientôt prête', `${Math.ceil(tableCooldownUntil - elapsed)} s`, 1.8);
+          return;
+        }
+        tableCooldownUntil = elapsed + 22;
+        const gained = crafting.heal(45);
+        crafting.speedBoostTimer = Math.max(crafting.speedBoostTimer, 20);
+        sound.playDiscoverChime();
+        assets.burst(player.position, '#ffcf40', 16);
+        hud.showToast('Banquet partagé !', gained > 0 ? `+${gained} PV · +20 s vitesse` : '+20 s vitesse', 'La table du village régénère', 2.4);
+        return;
+      }
+      if (recipe.isWorkshop) {
+        sound.unlock();
+        craftUi.openWorkshop(recipe.isWorkshop);
+        return;
+      }
     }
 
     // 3b. Upgrade nearby completed building (Nv.1 -> 2 -> 3)
@@ -962,6 +1105,14 @@ async function bootstrap() {
       sound.unlock();
       mpModal.open();
     },
+    onOpenDiplomacy: () => {
+      sound.unlock();
+      diplomacyModal.open(tribes.enemyTribes);
+    },
+    onClearWaypoint: () => {
+      minimap.clearWaypoint();
+      hud.updateWaypointArrow(null, player.position.x, player.position.z, player.camYaw);
+    },
     onToggleBlocks: () => {
       sound.unlock();
       toggleBlockMode();
@@ -971,11 +1122,6 @@ async function bootstrap() {
       state.autoSeason = false;
       state.season = s;
       state.seasonBlend = SEASON_ORDER.indexOf(s);
-    },
-    onWeatherSelect: (w) => {
-      const wasRain = state.weather === 'rain';
-      state.weather = w;
-      if (wasRain && w !== 'rain') state.rainbowStrength = 1.0;
     },
     onTimeChange: (h) => {
       state.autoTime = false;
@@ -1010,15 +1156,6 @@ async function bootstrap() {
     onToggleMute: () => {
       state.muted = !state.muted;
     },
-    onTogglePhoto: () => {
-      state.photoMode = !state.photoMode;
-      if (state.photoMode) {
-        toggleBlockMode(false);
-        craftUi.close();
-        craftUi.closeCrate();
-        placement.cancelPlacement();
-      }
-    },
     onInteract: () => {
       const p = exploration.activePoi;
       if (p) {
@@ -1028,6 +1165,7 @@ async function bootstrap() {
       }
     },
     onHarvest: () => performContextAction(),
+    onAttackClick: () => performAttackAction(),
     onToggleCraft: () => {
       sound.unlock();
       if (voxelBlocks.buildMode) toggleBlockMode(false);
@@ -1063,6 +1201,35 @@ async function bootstrap() {
   // Mount GTA-style Tactical Minimap inside #hud-wrap so photo-mode & left-handed swap work cleanly
   const hudWrap = document.getElementById('hud-wrap') ?? uiRoot;
   const minimap = new GtaMinimap(hudWrap);
+
+  // V18: AI Tribe Diplomacy & Barter Modal
+  const diplomacyModal = new DiplomacyModal(uiRoot, crafting, {
+    onBarter: (tribe, offer) => {
+      const ok = crafting.barter(offer.give, offer.giveQty, offer.get, offer.getQty);
+      if (ok) {
+        sound.playDiscoverChime();
+        assets.burst(player.position, '#ffcf40', 14);
+        hud.showToast(
+          `Troc avec ${tribe.name}`,
+          `−${offer.giveQty} ${RESOURCES[offer.give].shortName} → +${offer.getQty} ${RESOURCES[offer.get].shortName}`,
+          'Échange conclu !',
+          2.6
+        );
+        if (craftUi.isOpen()) craftUi.render();
+        scheduleAutoSave();
+      }
+    },
+    onToggleRelation: (tribe, target) => {
+      tribes.setTribeRelation(tribe.id, target);
+      sound.playBuild();
+      hud.showToast(
+        target === 'peace' ? 'Paix signée' : 'Guerre déclarée !',
+        tribe.name,
+        target === 'peace' ? 'Le troc est de nouveau ouvert' : 'Préparez vos gardes et vos tours !',
+        2.8
+      );
+    },
+  });
 
   // V9: Multiplayer (PeerJS WebRTC + instant same-browser BroadcastChannel fallback)
   const mp: MultiplayerManager = new MultiplayerManager(scene, {
@@ -1592,23 +1759,71 @@ async function bootstrap() {
     harvest: () => performContextAction(),
     spawnDemoVillage: () => {
       const items: [string, number, number, number][] = [
-        ['build_cabin', -11, 38, -2.85],
+        ['build_town_center', 0, 42, Math.PI],
+        ['build_sawmill', -11, 38, -2.7],
+        ['build_workshop', -11.5, 29, -2.4],
+        ['build_table', -4.8, 36.2, 0.2],
+        ['build_bench', -2.6, 36.8, -0.1],
         ['build_crate', -4.2, 32.5, 0.2],
         ['build_lantern', -4.8, 34.5, 0],
-        ['build_workbench', -11.5, 31, -2.5],
-        ['build_herb_hut', 3.5, 35.5, 0],
-        ['build_guard_post', 7.5, 30.5, 0],
-        ['build_villa', 15.5, 42.5, 2.75],
+        ['build_herb_hut', 5.2, 36.5, 0.2],
+        ['build_guard_post', 9.2, 31.0, -0.3],
+        ['build_rampart_wood', -6.5, 24.5, 0],
+        ['build_rampart_gate', 0, 24.0, 0],
+        ['build_rampart_stone', 6.5, 24.5, 0],
       ];
       for (const [id, bx, bz, ry] of items) {
         const def = RECIPE_MAP[id];
         if (!def) continue;
         const rec = crafting.addPlacedBuilding(id, bx, bz, ry);
-        placement.instantiate(rec, def);
+        placement.instantiate(rec, def, true);
         spawnVillagersForBuilding(rec, def);
       }
       craftUi.render();
       return crafting.buildings.length;
+    },
+    upgradeBuildingByRecipe: (recipeId: string, level: 2 | 3 = 3, instant = false) => {
+      const b = crafting.buildings.find((x) => x.recipeId === recipeId);
+      const r = b ? RECIPE_MAP[b.recipeId] : null;
+      if (!b || !r) return false;
+      b.level = level;
+      if (instant) {
+        b.buildProgress = 1;
+        placement.remove(b.uid);
+        placement.instantiate(b, r, true);
+      } else {
+        placement.beginUpgrade(b);
+      }
+      return true;
+    },
+    spawnDemoHarbor: (x = 18, z = 72) => {
+      const harborDef = RECIPE_MAP['build_harbor'];
+      const boatDef = RECIPE_MAP['build_boat'];
+      if (harborDef) {
+        const hRec = crafting.addPlacedBuilding('build_harbor', x, z, Math.PI * 0.15);
+        placement.instantiate(hRec, harborDef, true);
+      }
+      if (boatDef) {
+        const bRec = crafting.addPlacedBuilding('build_boat', x + 5.2, z + 3.5, Math.PI * 0.35);
+        placement.instantiate(bRec, boatDef, true);
+      }
+      craftUi.render();
+      return true;
+    },
+    openDiplomacy: (open = true) => {
+      if (open) diplomacyModal.open(tribes.enemyTribes);
+      else diplomacyModal.close();
+    },
+    setWaypoint: (x: number, z: number) => {
+      minimap.setWaypoint(x, z);
+    },
+    clearWaypoint: () => {
+      minimap.clearWaypoint();
+    },
+    zoomMinimap: (dir: 'in' | 'out') => {
+      if (dir === 'in') minimap.zoomIn();
+      else minimap.zoomOut();
+      return minimap.getSpanMeters();
     },
     setSeason: (s: SeasonId) => {
       state.autoSeason = false;
@@ -1692,6 +1907,8 @@ async function bootstrap() {
       buildings: crafting.buildings.length,
       calls: renderer.info.render.calls,
       tris: renderer.info.render.triangles,
+      waypoint: minimap.waypoint,
+      minimapSpan: minimap.getSpanMeters(),
     }),
   };
 
@@ -1727,8 +1944,25 @@ async function bootstrap() {
       }
     }
 
+    // V18: 15 real-time minutes DAY (06:00–18:00 = 900 s), 3 real-time minutes NIGHT (18:00–06:00 = 180 s)!
     if (state.autoTime && !state.photoMode) {
-      state.timeOfDay = (state.timeOfDay + state.timeSpeed * dt) % 24;
+      const isDaytime = state.timeOfDay >= 6 && state.timeOfDay < 18;
+      const speedHoursPerSec = isDaytime ? 12 / 900 : 12 / 180;
+      state.timeOfDay = (state.timeOfDay + speedHoursPerSec * dt) % 24;
+    }
+
+    // V18: Automatic evolving weather (no manual weather controls!)
+    if (!state.photoMode) {
+      weatherAutoTimer -= dt;
+      if (weatherAutoTimer <= 0) {
+        weatherAutoTimer = 75 + Math.random() * 65;
+        const wasRain = state.weather === 'rain';
+        const r = Math.random();
+        const nextW: WorldState['weather'] =
+          r < 0.45 ? 'clear' : r < 0.72 ? 'breeze' : r < 0.86 ? 'fog' : 'rain';
+        state.weather = nextW;
+        if (wasRain && nextW !== 'rain') state.rainbowStrength = 1.0;
+      }
     }
 
     if (state.autoSeason && !state.photoMode) {
@@ -1752,14 +1986,16 @@ async function bootstrap() {
     if (state.weather !== 'rain') state.rainbowStrength = Math.max(0, state.rainbowStrength - dt * 0.025);
 
     crafting.update(dt);
-    player.speedMult = crafting.speedBoostTimer > 0 ? 1.45 : 1.0;
+    player.speedMult = boardingBoatUid ? 1.85 : crafting.speedBoostTimer > 0 ? 1.45 : 1.0;
 
-    // Gentle passive healing near any player campfire!
+    // Gentle passive healing near any player campfire or placed bench!
     if (crafting.hp < crafting.maxHp && !gameEnded) {
-      const nearFire = crafting.buildings.some(
-        (b) => b.recipeId === 'build_campfire' && Math.hypot(b.x - player.position.x, b.z - player.position.z) < 5.5
+      const nearRest = crafting.buildings.some(
+        (b) =>
+          (b.recipeId === 'build_campfire' || b.recipeId === 'build_bench') &&
+          Math.hypot(b.x - player.position.x, b.z - player.position.z) < 5.5
       );
-      if (nearFire) {
+      if (nearRest) {
         healAccum += dt * 4.0;
         if (healAccum >= 1) {
           const amt = Math.floor(healAccum);
@@ -1769,8 +2005,26 @@ async function bootstrap() {
       }
     }
 
+    const prevPx = player.position.x;
+    const prevPz = player.position.z;
     sky.update(dt, elapsed, player.position, state, scene, preset.fogDensityMult);
     player.update(dt, elapsed, sky.colors.dayFactor, state.snowAmount);
+
+    // Keep player riding cleanly atop their steerable Fishing Boat!
+    if (boardingBoatUid) {
+      const wy = getWaterSurfaceHeight(player.position.x, player.position.z);
+      const ty = getTerrainHeight(player.position.x, player.position.z);
+      if (wy === null || ty > wy + 0.14) {
+        player.position.x = prevPx;
+        player.position.z = prevPz;
+      }
+      const bwy = getWaterSurfaceHeight(player.position.x, player.position.z) ?? player.position.y;
+      const bob = Math.sin(elapsed * 2.4) * 0.06;
+      placement.moveBoat(boardingBoatUid, player.position.x, player.position.z, player.yaw, bob);
+      player.position.y = bwy + 0.42 + bob;
+      player.rig.root.position.copy(player.position);
+    }
+
     if (isMenuActive) {
       // Serene cinematic orbit framing Outa, pink sakura, bamboo, Poly Haven ferns, bridge & temple ruin!
       const orbitA = Math.sin(elapsed * 0.16) * 0.48;
@@ -1872,70 +2126,107 @@ async function bootstrap() {
     });
 
     // Update wildlife hunting, autonomous AoE villagers & rival AI tribes (paused while browsing Start Menu!)
-    if (!isMenuActive) tribes.update(dt, elapsed, camera, player.position, assets.harvestNodes, {
-      onVillagerDeposit: (res, qty, _role, vx, vz) => {
-        crafting.addResource(res, qty);
-        assets.burst(new THREE.Vector3(vx, player.position.y + 0.5, vz), RESOURCES[res].color, 5);
-        if (craftUi.isOpen()) craftUi.render();
-      },
-      onPlayerHit: (rawDmg, attackerLabel) => {
-        if (gameEnded) return;
-        const { actual, dead } = crafting.damage(rawDmg);
-        sound.playHarvest('stone');
-        assets.burst(player.position, '#ef5368', 10);
-        if (dead) {
-          gameEnded = true;
-          hud.showEndScreen('defeat', {
-            level: crafting.playerLevel,
-            villagers: tribes.villagers.filter((v) => v.tribeId === 0).length,
-            buildings: crafting.buildings.length,
-            enemyTotal: tribes.totalEnemyTribes,
-          });
-        } else {
-          hud.showToast('Attaque !', `-${actual} PV (${attackerLabel})`, `PV restants : ${Math.ceil(crafting.hp)}/${crafting.maxHp}`, 1.2);
-        }
-      },
-      onRaidAlert: (tribeName) => {
-        hud.showToast('Alerte raid !', tribeName, 'Escouade ennemie en route vers votre Centre du Village !', 3.4);
-      },
-      getPlayerTownCenter: () => {
-        const tc = crafting.getTownCenter();
-        return tc && (tc.buildProgress ?? 1) >= 1 ? { uid: tc.uid, x: tc.x, z: tc.z } : undefined;
-      },
-      onTownCenterHit: (uid, dmg, label) => {
-        if (gameEnded) return;
-        const res = crafting.damageBuilding(uid, dmg);
-        if (res.rec) assets.burst(new THREE.Vector3(res.rec.x, player.position.y + 2.0, res.rec.z), '#f05668', 8);
-        if (res.destroyed && res.isTownCenter) {
-          placement.remove(uid);
-          tribes.removeVillagersByBuilding(uid);
-          gameEnded = true;
-          hud.showEndScreen('defeat', {
-            level: crafting.playerLevel,
-            villagers: tribes.villagers.filter((v) => v.tribeId === 0).length,
-            buildings: crafting.buildings.length,
-            enemyTotal: tribes.totalEnemyTribes,
-          });
-        } else if (res.rec && Math.random() < 0.25) {
-          hud.showToast('Centre attaqué !', label, `${Math.round(res.rec.hp ?? 0)}/${res.rec.maxHp ?? 600} PV restants`, 1.4);
-        }
-      },
-      getBuildingLevel: (uid) => placement.getBuildingVisualLevel(uid),
-    });
+    if (!isMenuActive) {
+      // V18: Friendly archer watchtowers fire defensive golden arrows at hostile raiders!
+      const towers = crafting.buildings
+        .filter((b) => (b.buildProgress ?? 1) >= 1 && RECIPE_MAP[b.recipeId]?.isArcherTower)
+        .map((b) => ({ uid: b.uid, x: b.x, z: b.z, level: placement.getBuildingVisualLevel(b.uid) }));
+      if (towers.length > 0) {
+        tribes.fireFriendlyTowers(
+          dt,
+          towers,
+          (hx, hy, hz, col) => assets.burst(new THREE.Vector3(hx, hy, hz), col, 8),
+          () => {
+            crafting.addResource('flint', 1);
+            crafting.addResource('wood', 1);
+            crafting.gainPlayerXp(30);
+          }
+        );
+      }
+      tribes.update(dt, elapsed, camera, player.position, assets.harvestNodes, {
+        onVillagerDeposit: (res, qty, _role, vx, vz) => {
+          crafting.addResource(res, qty);
+          assets.burst(new THREE.Vector3(vx, player.position.y + 0.5, vz), RESOURCES[res].color, 5);
+          if (craftUi.isOpen()) craftUi.render();
+        },
+        onPlayerHit: (rawDmg, attackerLabel) => {
+          if (gameEnded) return;
+          const { actual, dead } = crafting.damage(rawDmg);
+          sound.playHarvest('stone');
+          assets.burst(player.position, '#ef5368', 10);
+          if (dead) {
+            gameEnded = true;
+            hud.showEndScreen('defeat', {
+              level: crafting.playerLevel,
+              villagers: tribes.villagers.filter((v) => v.tribeId === 0).length,
+              buildings: crafting.buildings.length,
+              enemyTotal: tribes.totalEnemyTribes,
+            });
+          } else {
+            hud.showToast('Attaque !', `-${actual} PV (${attackerLabel})`, `PV restants : ${Math.ceil(crafting.hp)}/${crafting.maxHp}`, 1.2);
+          }
+        },
+        onRaidAlert: (tribeName) => {
+          hud.showToast('Alerte raid !', tribeName, 'Escouade ennemie en route vers votre Centre du Village !', 3.4);
+        },
+        getPlayerTownCenter: () => {
+          const tc = crafting.getTownCenter();
+          return tc && (tc.buildProgress ?? 1) >= 1 ? { uid: tc.uid, x: tc.x, z: tc.z } : undefined;
+        },
+        onTownCenterHit: (uid, dmg, label) => {
+          if (gameEnded) return;
+          const res = crafting.damageBuilding(uid, dmg);
+          if (res.rec) assets.burst(new THREE.Vector3(res.rec.x, player.position.y + 2.0, res.rec.z), '#f05668', 8);
+          if (res.destroyed && res.isTownCenter) {
+            placement.remove(uid);
+            tribes.removeVillagersByBuilding(uid);
+            gameEnded = true;
+            hud.showEndScreen('defeat', {
+              level: crafting.playerLevel,
+              villagers: tribes.villagers.filter((v) => v.tribeId === 0).length,
+              buildings: crafting.buildings.length,
+              enemyTotal: tribes.totalEnemyTribes,
+            });
+          } else if (res.rec && Math.random() < 0.25) {
+            hud.showToast('Centre attaqué !', label, `${Math.round(res.rec.hp ?? 0)}/${res.rec.maxHp ?? 600} PV restants`, 1.4);
+          }
+        },
+        getBuildingLevel: (uid) => placement.getBuildingVisualLevel(uid),
+      });
+    }
 
-    // Detect contextual action priority (bite/fish > attack > crate > upgrade > cast rod > harvest)
+    // Detect contextual action priority (boat > diplomacy > attack > crate > usable > upgrade > fish > harvest)
     if (!isMenuActive && !placement.activeRecipe && !voxelBlocks.buildMode && !state.photoMode && !gameEnded) {
       currentTarget = tribes.findNearestTarget(player.position.x, player.position.z, 5.2);
+      currentBoatUid = !boardingBoatUid ? findNearestBoat(player.position.x, player.position.z, 6.2) : null;
+      const nearPeaceHq = tribes.enemyTribes.find(
+        (t) => t.alive && t.relation !== 'war' && Math.hypot(t.hqX - player.position.x, t.hqZ - player.position.z) < 9.5
+      );
+      currentDiplomacyTribeId = nearPeaceHq ? nearPeaceHq.id : null;
       currentCrate = findNearestCrate(player.position.x, player.position.z, 4.4);
+      currentUsable = findNearestUsable(player.position.x, player.position.z, 4.6);
       currentUpgradeBuilding = findNearestUpgradeable(player.position.x, player.position.z, 5.6);
       const eq = crafting.getEquippedTool();
       canCastFishSpot = eq?.def.canFish ? fishing.canCastNear(player.position.x, player.position.z, player.yaw) : null;
-      currentHarvestNode = assets.findNearestHarvestNode(player.position.x, player.position.z, elapsed, 5.4);
-      const showRing = !currentTarget && !currentCrate && !currentUpgradeBuilding && fishing.phase === 'idle' && !canCastFishSpot && currentHarvestNode;
+      currentHarvestNode = boardingBoatUid ? null : assets.findNearestHarvestNode(player.position.x, player.position.z, elapsed, 5.4);
+      const showRing =
+        !boardingBoatUid &&
+        !currentTarget &&
+        !currentBoatUid &&
+        !currentDiplomacyTribeId &&
+        !currentCrate &&
+        !currentUsable &&
+        !currentUpgradeBuilding &&
+        fishing.phase === 'idle' &&
+        !canCastFishSpot &&
+        currentHarvestNode;
       assets.setHighlightedNode(showRing ? currentHarvestNode : null, elapsed);
     } else {
       currentTarget = null;
+      currentBoatUid = null;
+      currentDiplomacyTribeId = null;
       currentCrate = null;
+      currentUsable = null;
       currentUpgradeBuilding = null;
       canCastFishSpot = null;
       currentHarvestNode = null;
@@ -1967,6 +2258,21 @@ async function bootstrap() {
     if (hudTick >= 0.06) {
       hud.update(hudTick, fpsSmooth);
 
+      // Update floating directional Waypoint arrow (auto-clear upon arrival < 10m!)
+      if (minimap.waypoint) {
+        const dWp = Math.hypot(minimap.waypoint.x - player.position.x, minimap.waypoint.z - player.position.z);
+        if (dWp < 10 && !isMenuActive) {
+          minimap.clearWaypoint();
+          sound.playDiscoverChime();
+          hud.showToast('Arrivé !', 'Repère atteint', 'Vous êtes à destination', 2.2);
+          hud.updateWaypointArrow(null, player.position.x, player.position.z, player.camYaw);
+        } else {
+          hud.updateWaypointArrow(minimap.waypoint, player.position.x, player.position.z, player.camYaw);
+        }
+      } else {
+        hud.updateWaypointArrow(null, player.position.x, player.position.z, player.camYaw);
+      }
+
       for (const b of crafting.buildings) {
         fog.reveal(b.x, b.z, RECIPE_MAP[b.recipeId]?.isTownCenter ? 88 : 48);
       }
@@ -1978,6 +2284,7 @@ async function bootstrap() {
       const aliveEnemies = tribes.getAliveEnemyCount();
       const hasTC = Boolean(crafting.getTownCenter());
       const eq = crafting.getEquippedTool();
+      hud.setEquippedWeaponIcon(eq?.def.id ?? null, Boolean(currentTarget));
       hud.updateVitals(
         crafting.hp,
         crafting.maxHp,
@@ -1987,13 +2294,13 @@ async function bootstrap() {
         tribes.totalEnemyTribes,
         crafting.playerXp / crafting.playerXpNeeded(),
         crafting.getResourceCount('crystal'),
-        eq?.def.id ?? 'sword'
+        eq?.def.id ?? 'fist'
       );
       minimap.setObjective(
         !hasTC
           ? 'Bâtir le Centre du Village'
           : aliveEnemies > 0
-            ? `Détruire les Centres rivaux (${aliveEnemies})`
+            ? `Clans actifs : ${aliveEnemies} (troc / guerre)`
             : 'Explorer les 4 biomes'
       );
 
@@ -2014,10 +2321,25 @@ async function bootstrap() {
         hud.setContextAction('bite', 'Ferrer !', '#42d8ff', 'fish');
       } else if (fishing.phase === 'waiting') {
         hud.setContextAction('fish', 'Relever', '#42d8ff', 'tool_rod');
+      } else if (boardingBoatUid) {
+        if (canCastFishSpot && eq?.def.canFish) {
+          hud.setContextAction('fish', 'Pêcher (2×)', '#42d8ff', 'tool_rod');
+        } else {
+          hud.setContextAction('disembark', 'Débarquer', '#56d6e6', 'boat');
+        }
+      } else if (currentBoatUid) {
+        hud.setContextAction('boat', 'Embarquer', '#56d6e6', 'boat');
+      } else if (currentDiplomacyTribeId !== null) {
+        hud.setContextAction('diplomacy', 'Troc / Clans', '#f4c668', 'peace');
       } else if (currentTarget) {
-        hud.setContextAction('attack', `Attaquer · ${currentTarget.label}`, '#ef5368', 'sword');
+        hud.setContextAction('attack', `Attaquer · ${currentTarget.label}`, '#ef5368', eq?.def.id ?? 'fist');
       } else if (currentCrate) {
         hud.setContextAction('crate', 'Ouvrir caisse', '#f4c668', 'crate');
+      } else if (currentUsable) {
+        const uR = currentUsable.recipe;
+        if (uR.isUsable === 'bench') hud.setContextAction('bench', 'Se reposer (+PV)', '#56df94', 'bench');
+        else if (uR.isUsable === 'table') hud.setContextAction('table', 'Banquet (+PV)', '#ffcf40', 'table');
+        else if (uR.isWorkshop) hud.setContextAction('workshop', `Ouvrir ${uR.name}`, '#e5a858', uR.id === 'build_sawmill' ? 'sawmill' : 'workshop');
       } else if (currentUpgradeBuilding) {
         const upgR = RECIPE_MAP[currentUpgradeBuilding.recipeId];
         const nextLvl = (currentUpgradeBuilding.level ?? 1) + 1;

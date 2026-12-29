@@ -18,7 +18,19 @@ import type { PlayerController } from '../player/playerController';
 import { SPECIES_CATALOG, type ExplorationSystem } from '../gameplay/exploration';
 import { formatSaveDate, type SaveSlotSummary } from '../gameplay/saveManager';
 
-export type ContextActionKind = 'harvest' | 'attack' | 'crate' | 'fish' | 'bite' | 'upgrade';
+export type ContextActionKind =
+  | 'harvest'
+  | 'attack'
+  | 'crate'
+  | 'fish'
+  | 'bite'
+  | 'upgrade'
+  | 'boat'
+  | 'disembark'
+  | 'bench'
+  | 'table'
+  | 'workshop'
+  | 'diplomacy';
 
 export interface HudCallbacks {
   onEnter: (enemyTribeCount: number) => void;
@@ -30,10 +42,12 @@ export interface HudCallbacks {
   onSaveAndQuit: () => void;
   onOpenMii: () => void;
   onOpenMp: () => void;
+  onOpenDiplomacy?: () => void;
+  onClearWaypoint?: () => void;
   onToggleBlocks: () => void;
   onQualityChange: (q: QualityId) => void;
   onSeasonSelect: (s: SeasonId) => void;
-  onWeatherSelect: (w: WeatherId) => void;
+  onWeatherSelect?: (w: WeatherId) => void;
   onTimeChange: (h: number) => void;
   onToggleAutoTime: () => void;
   onToggleAutoSeason: () => void;
@@ -44,9 +58,10 @@ export interface HudCallbacks {
   onTouchSettingsChange: () => void;
   onCamInput: () => void;
   onToggleMute: () => void;
-  onTogglePhoto: () => void;
+  onTogglePhoto?: () => void;
   onInteract: () => void;
   onHarvest: () => void;
+  onAttackClick?: () => void;
   onToggleCraft: () => void;
   onToggleMap: () => void;
   onCycleTool: () => void;
@@ -62,19 +77,7 @@ const SEASON_LABELS: Record<SeasonId, string> = {
   winter: '❄️ Hiver',
 };
 
-const WEATHER_LABELS: Record<WeatherId, string> = {
-  clear: 'Dégagé',
-  breeze: 'Brise',
-  fog: 'Brume',
-  rain: 'Pluie',
-};
-
 const CAMERA_ORDER: CameraPresetId[] = ['close', 'balanced', 'far', 'cinematic', 'first_person'];
-
-const SVG_SPEAKER_ON =
-  '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
-const SVG_SPEAKER_OFF =
-  '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
 
 export class GameHUD {
   private root: HTMLElement;
@@ -107,9 +110,12 @@ export class GameHUD {
   private drawerEl!: HTMLElement;
   private interactBtn!: HTMLButtonElement;
   private harvestBtn!: HTMLButtonElement;
+  private attackBtn!: HTMLButtonElement;
+  private waypointEl!: HTMLElement;
+  private wpArrowSvg!: HTMLElement;
+  private wpDistEl!: HTMLElement;
+  private lastAttackIconKey = '';
   private autoRunBtn!: HTMLButtonElement;
-  private photoBtn!: HTMLButtonElement;
-  private muteBtn!: HTMLButtonElement;
   private camPresetBtn!: HTMLButtonElement;
   private zoomSlider!: HTMLInputElement;
   private zoomVal!: HTMLElement;
@@ -382,29 +388,34 @@ export class GameHUD {
 
           <div class="top-actions wood-actions">
             <button class="icon-btn wood-icon-btn" id="btn-craft" title="Inventaire, Outils & Atelier (B)" aria-label="Inventaire et Atelier">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
             </button>
             <button class="icon-btn wood-icon-btn" id="btn-blocks" title="Mode Blocs Minecraft (V)" aria-label="Mode Blocs">
-              ${iconSvg('blocks', 22)}
+              ${iconSvg('blocks', 24)}
             </button>
             <button class="icon-btn wood-icon-btn" id="btn-mii" title="Personnaliser Outa / Mii" aria-label="Atelier Mii">
-              ${iconSvg('mii', 22)}
+              ${iconSvg('mii', 24)}
             </button>
             <button class="icon-btn wood-icon-btn mp-btn-wrap" id="btn-mp" title="Multijoueur — Code d’invitation" aria-label="Multijoueur">
-              ${iconSvg('mp', 22)}
+              ${iconSvg('mp', 24)}
               <span class="mp-hud-dot" id="mp-hud-dot"></span>
             </button>
             <button class="icon-btn wood-icon-btn" id="btn-map" title="Carte tactique (M)" aria-label="Carte tactique">
-              ${iconSvg('map', 22)}
+              ${iconSvg('map', 24)}
             </button>
-            <button class="icon-btn wood-icon-btn" id="btn-photo" title="Mode Photo" aria-label="Mode Photo">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-            </button>
-            <button class="icon-btn wood-icon-btn" id="btn-mute" title="Son" aria-label="Son">${SVG_SPEAKER_ON}</button>
             <button class="icon-btn wood-icon-btn" id="btn-menu" title="Monde et Carnet" aria-label="Monde et Carnet">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.4 1.08H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.4 1.08H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             </button>
           </div>
+        </div>
+
+        <!-- Floating Waypoint Directional Arrow -->
+        <div class="waypoint-arrow" id="waypoint-arrow" style="display:none">
+          <div class="wp-arrow-svg" id="wp-arrow-svg">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="#ffcf40" stroke="#241508" stroke-width="1.8" stroke-linejoin="round"><polygon points="12 2 20 20 12 15.5 4 20 12 2"/></svg>
+          </div>
+          <span class="wp-dist" id="wp-dist">0 m</span>
+          <button type="button" class="wp-clear" id="wp-clear" aria-label="Effacer le repère">✕</button>
         </div>
 
         <div class="banner" id="banner">
@@ -416,13 +427,13 @@ export class GameHUD {
         <!-- Bottom-Center Tool & Quick-Eat Hotbar -->
         <div class="hotbar" id="hotbar">
           <button type="button" class="hotbar-slot" id="hotbar-tool" title="Changer d'outil (T)">
-            ${iconSvg('tool_spear', 30)}
+            ${iconSvg('tool_spear', 34)}
           </button>
           <div class="hotbar-slot shield" id="hotbar-shield" style="display:none" title="Bouclier actif (-45 % dégâts)">
-            ${iconSvg('tool_shield', 26)}
+            ${iconSvg('tool_shield', 28)}
           </div>
           <button type="button" class="hotbar-slot food" id="hotbar-food" title="Manger pour se soigner (H)">
-            ${iconSvg('berry', 28)}
+            ${iconSvg('berry', 32)}
           </button>
         </div>
 
@@ -431,9 +442,12 @@ export class GameHUD {
           <button class="pad-btn interact" id="btn-interact" style="display:none">Observer</button>
           <div class="action-row">
             <button class="pad-btn small" id="btn-recenter" title="Recentrer caméra (double-tap)" aria-label="Recentrer caméra">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></svg>
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></svg>
             </button>
             <button class="pad-btn small" id="btn-autorun" title="Course auto" aria-label="Course auto"><span class="glyph">▶</span></button>
+            <button class="pad-btn attack-always" id="btn-attack" title="Attaquer / Utiliser l'arme équipée" aria-label="Attaquer">
+              <span class="atk-ico">${iconSvg('tool_spear', 34)}</span>
+            </button>
             <button class="pad-btn" id="btn-jump" aria-label="Saut"><span class="glyph">↑</span><span>Saut</span></button>
           </div>
         </div>
@@ -473,14 +487,14 @@ export class GameHUD {
 
           <div class="drawer-section">
             <div class="drawer-title">
-              <span>Heure du jour</span>
+              <span>Cycle Jour (15m) / Nuit (3m)</span>
               <span id="time-val">09:36</span>
             </div>
             <div class="slider-row">
               <input type="range" id="time-slider" min="0" max="24" step="0.1" value="9.6" />
             </div>
             <div class="chip-grid" style="margin-top:8px">
-              <button class="chip" id="chip-auto-time">Cycle jour/nuit</button>
+              <button class="chip" id="chip-auto-time">Cycle auto</button>
               <button class="chip" id="chip-golden">Crépuscule</button>
             </div>
           </div>
@@ -491,11 +505,6 @@ export class GameHUD {
               <button class="chip" id="chip-auto-season" style="padding:4px 10px;font-size:0.68rem">Auto</button>
             </div>
             <div class="chip-grid" id="season-chips"></div>
-          </div>
-
-          <div class="drawer-section">
-            <div class="drawer-title"><span>Ciel & Météo</span></div>
-            <div class="chip-grid" id="weather-chips"></div>
           </div>
 
           <div class="drawer-section">
@@ -569,9 +578,11 @@ export class GameHUD {
     this.drawerEl = this.root.querySelector('#drawer')!;
     this.interactBtn = this.root.querySelector('#btn-interact')!;
     this.harvestBtn = this.root.querySelector('#btn-harvest')!;
+    this.attackBtn = this.root.querySelector('#btn-attack')!;
+    this.waypointEl = this.root.querySelector('#waypoint-arrow')!;
+    this.wpArrowSvg = this.root.querySelector('#wp-arrow-svg')!;
+    this.wpDistEl = this.root.querySelector('#wp-dist')!;
     this.autoRunBtn = this.root.querySelector('#btn-autorun')!;
-    this.photoBtn = this.root.querySelector('#btn-photo')!;
-    this.muteBtn = this.root.querySelector('#btn-mute')!;
     this.camPresetBtn = this.root.querySelector('#btn-cam-cycle')!;
     this.zoomSlider = this.root.querySelector('#zoom-slider')!;
     this.zoomVal = this.root.querySelector('#zoom-val')!;
@@ -641,7 +652,6 @@ export class GameHUD {
       this.haptic(8);
       this.cb.onToggleMute();
       this.syncStartMenuChips();
-      this.muteBtn.innerHTML = this.state.muted ? SVG_SPEAKER_OFF : SVG_SPEAKER_ON;
     });
     this.root.querySelector('#menu-btn-controls')!.addEventListener('click', () => {
       this.haptic(8);
@@ -741,21 +751,6 @@ export class GameHUD {
       sGrid.appendChild(b);
     });
 
-    // Weather chips
-    const wGrid = this.root.querySelector('#weather-chips')!;
-    (['clear', 'breeze', 'fog', 'rain'] as WeatherId[]).forEach((w) => {
-      const b = document.createElement('button');
-      b.className = 'chip';
-      b.dataset.weather = w;
-      b.textContent = WEATHER_LABELS[w];
-      b.onclick = () => {
-        this.haptic(8);
-        this.cb.onWeatherSelect(w);
-        this.syncDrawerUi();
-      };
-      wGrid.appendChild(b);
-    });
-
     // Quality chips
     const qGrid = this.root.querySelector('#quality-chips')!;
     (['eco_plus', 'eco', 'balanced', 'ultra'] as QualityId[]).forEach((q) => {
@@ -771,15 +766,22 @@ export class GameHUD {
       qGrid.appendChild(b);
     });
 
-    // Buttons
-    this.enterBtn.onclick = () => {
-      this.haptic(12);
-      this.hideStartMenu();
-      this.cb.onEnter(this.selectedEnemyCount);
-    };
+    // Buttons (including previously unwired #btn-mii, #btn-blocks, #btn-mp, #tribe-badge & #wp-clear!)
     this.root.querySelector('#btn-craft')!.addEventListener('click', () => {
       this.haptic(8);
       this.cb.onToggleCraft();
+    });
+    this.root.querySelector('#btn-blocks')?.addEventListener('click', () => {
+      this.haptic(8);
+      this.cb.onToggleBlocks();
+    });
+    this.root.querySelector('#btn-mii')?.addEventListener('click', () => {
+      this.haptic(8);
+      this.cb.onOpenMii();
+    });
+    this.root.querySelector('#btn-mp')?.addEventListener('click', () => {
+      this.haptic(8);
+      this.cb.onOpenMp();
     });
     this.root.querySelector('#btn-map')!.addEventListener('click', () => {
       this.haptic(8);
@@ -791,15 +793,26 @@ export class GameHUD {
       this.drawerEl.classList.toggle('open');
       this.syncDrawerUi();
     });
-    this.photoBtn.onclick = () => {
+    this.tribeBadgeEl.style.cursor = 'pointer';
+    this.tribeBadgeEl.title = 'Clans & Troc (paix / guerre / échanges)';
+    this.tribeBadgeEl.addEventListener('click', () => {
       this.haptic(8);
-      this.cb.onTogglePhoto();
-      this.hudWrap.classList.toggle('photo-mode', this.state.photoMode);
-      this.photoBtn.classList.toggle('active', this.state.photoMode);
-    };
-    this.muteBtn.onclick = () => {
-      this.cb.onToggleMute();
-      this.muteBtn.innerHTML = this.state.muted ? SVG_SPEAKER_OFF : SVG_SPEAKER_ON;
+      this.cb.onOpenDiplomacy?.();
+    });
+    this.root.querySelector('#wp-clear')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.haptic(8);
+      this.cb.onClearWaypoint?.();
+    });
+    this.attackBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.haptic(14);
+      this.cb.onAttackClick?.();
+    });
+    this.enterBtn.onclick = () => {
+      this.haptic(12);
+      this.hideStartMenu();
+      this.cb.onEnter(this.selectedEnemyCount);
     };
     this.hotbarToolBtn.addEventListener('click', () => {
       this.haptic(8);
@@ -1312,6 +1325,40 @@ export class GameHUD {
     }
   }
 
+  public setEquippedWeaponIcon(toolId: string | null, hasTarget = false): void {
+    const iconId = toolId || 'fist';
+    const key = `${iconId}|${hasTarget ? 1 : 0}`;
+    if (key === this.lastAttackIconKey) return;
+    this.lastAttackIconKey = key;
+    this.attackBtn.classList.toggle('has-target', hasTarget);
+    this.attackBtn.innerHTML = `<span class="atk-ico">${iconSvg(iconId, 36)}</span>`;
+  }
+
+  public updateWaypointArrow(
+    wp: { x: number; z: number } | null,
+    px: number,
+    pz: number,
+    camYaw: number
+  ): void {
+    if (!wp) {
+      this.waypointEl.style.display = 'none';
+      return;
+    }
+    const dx = wp.x - px;
+    const dz = wp.z - pz;
+    const dist = Math.hypot(dx, dz);
+    // Camera forward vector is (-sin(camYaw), -cos(camYaw)); match compass bearing convention
+    const targetAng = Math.atan2(-dx, -dz);
+    let diff = targetAng - camYaw;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    // Rotate SVG arrow (0° = straight ahead/up; +diff means target is to the left => rotate negative)
+    const deg = (-diff * 180) / Math.PI;
+    this.waypointEl.style.display = 'flex';
+    this.wpArrowSvg.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+    this.wpDistEl.textContent = dist >= 1000 ? `${(dist / 1000).toFixed(1)} km` : `${Math.round(dist)} m`;
+  }
+
   public setContextAction(
     kind: ContextActionKind | null,
     label: string | null,
@@ -1340,8 +1387,18 @@ export class GameHUD {
               ? 'fish'
               : kind === 'upgrade'
                 ? 'trophy'
-                : 'plant');
-    this.harvestBtn.innerHTML = `${iconSvg(ico, 22)}<span>${label}</span>`;
+                : kind === 'boat' || kind === 'disembark'
+                  ? 'boat'
+                  : kind === 'bench'
+                    ? 'bench'
+                    : kind === 'table'
+                      ? 'table'
+                      : kind === 'workshop'
+                        ? 'workshop'
+                        : kind === 'diplomacy'
+                          ? 'peace'
+                          : 'plant');
+    this.harvestBtn.innerHTML = `${iconSvg(ico, 24)}<span>${label}</span>`;
   }
 
   public setHarvestProgress(ratio: number | null, label?: string): void {

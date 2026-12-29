@@ -49,9 +49,9 @@ export class FishingSystem {
     return null;
   }
 
-  public cast(target: { x: number; z: number; y: number }): void {
+  public cast(target: { x: number; z: number; y: number }, speedMult = 1.0): void {
     this.phase = 'waiting';
-    this.waitTimer = 2.0 + Math.random() * 2.8;
+    this.waitTimer = (2.0 + Math.random() * 2.8) / Math.max(0.5, speedMult);
     this.biteTimer = 0;
     this.bobberBaseY = target.y;
     this.bobber.position.set(target.x, target.y, target.z);

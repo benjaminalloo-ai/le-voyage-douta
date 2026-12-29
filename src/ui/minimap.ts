@@ -33,6 +33,10 @@ export class GtaMinimap {
   private fullCanvas: HTMLCanvasElement;
   private fullCtx: CanvasRenderingContext2D;
   private expanded = false;
+  private readonly zoomSpans = [120, 190, 280, 420, 620];
+  private zoomIdx = 2; // 280m default
+  public waypoint: { x: number; z: number } | null = null;
+  private clearWpBtn: HTMLButtonElement;
 
   constructor(parent: HTMLElement) {
     this.container = document.createElement('div');
@@ -63,6 +67,23 @@ export class GtaMinimap {
     this.pctBadge.textContent = '0%';
     this.container.appendChild(this.pctBadge);
 
+    // Minimap Zoom +/- bar
+    const zoomBar = document.createElement('div');
+    zoomBar.className = 'mm-zoom-bar';
+    zoomBar.innerHTML = `
+      <button type="button" class="mm-zoom-btn" id="mm-zoom-in" title="Zoomer la carte" aria-label="Zoomer la carte">+</button>
+      <button type="button" class="mm-zoom-btn" id="mm-zoom-out" title="Dézoomer la carte" aria-label="Dézoomer la carte">−</button>
+    `;
+    zoomBar.querySelector('#mm-zoom-in')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.zoomIn();
+    });
+    zoomBar.querySelector('#mm-zoom-out')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.zoomOut();
+    });
+    this.container.appendChild(zoomBar);
+
     this.objectiveEl = document.createElement('div');
     this.objectiveEl.className = 'quest-strip';
     this.objectiveEl.id = 'quest-strip';
@@ -79,12 +100,15 @@ export class GtaMinimap {
         <div class="fullmap-head">
           <div>
             <strong>${IS_NAMAQUALAND ? 'Réserve de Namaqualand · 1600 × 1600 m' : 'Carte d\'Exploration · 1600 × 1600 m'}</strong>
-            <span class="fullmap-sub" id="fullmap-pct">0 % découvert</span>
+            <span class="fullmap-sub" id="fullmap-pct">0 % découvert · Touchez un lieu pour placer un repère</span>
           </div>
-          <button type="button" class="fullmap-close" id="fullmap-close" aria-label="Fermer">✕</button>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button type="button" class="fullmap-clear-wp" id="fullmap-clear-wp" style="display:none">Effacer repère</button>
+            <button type="button" class="fullmap-close" id="fullmap-close" aria-label="Fermer">✕</button>
+          </div>
         </div>
         <div class="fullmap-canvas-wrap">
-          <canvas id="fullmap-canvas" width="560" height="560"></canvas>
+          <canvas id="fullmap-canvas" width="560" height="560" style="cursor:crosshair"></canvas>
         </div>
         <div class="fullmap-legend">
           ${
@@ -99,6 +123,7 @@ export class GtaMinimap {
                  <span><i style="background:#e6eff6"></i>Montagnes</span>`
           }
           <span><i style="background:#050709"></i>Inexploré</span>
+          <span><i style="background:#ffcf40"></i>Repère</span>
           <span>♛ Centre du Village</span>
         </div>
       </div>
@@ -106,6 +131,21 @@ export class GtaMinimap {
     parent.appendChild(this.fullModal);
     this.fullCanvas = this.fullModal.querySelector('#fullmap-canvas')!;
     this.fullCtx = this.fullCanvas.getContext('2d')!;
+    this.clearWpBtn = this.fullModal.querySelector('#fullmap-clear-wp')!;
+    this.clearWpBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.clearWaypoint();
+    });
+    this.fullCanvas.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const rect = this.fullCanvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const u = (e.clientX - rect.left) / rect.width;
+      const v = (e.clientY - rect.top) / rect.height;
+      const wx = -WORLD_HALF + u * WORLD_SIZE;
+      const wz = -WORLD_HALF + v * WORLD_SIZE;
+      this.setWaypoint(wx, wz);
+    });
     this.fullModal.querySelector('#fullmap-close')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.toggleExpand(false);
@@ -120,6 +160,31 @@ export class GtaMinimap {
       e.stopPropagation();
       this.toggleExpand();
     });
+  }
+
+  public zoomIn(): void {
+    this.zoomIdx = Math.max(0, this.zoomIdx - 1);
+  }
+
+  public zoomOut(): void {
+    this.zoomIdx = Math.min(this.zoomSpans.length - 1, this.zoomIdx + 1);
+  }
+
+  public getSpanMeters(): number {
+    return this.zoomSpans[this.zoomIdx];
+  }
+
+  public setWaypoint(x: number, z: number): void {
+    this.waypoint = {
+      x: Math.max(-WORLD_HALF + 12, Math.min(WORLD_HALF - 12, x)),
+      z: Math.max(-WORLD_HALF + 12, Math.min(WORLD_HALF - 12, z)),
+    };
+    this.clearWpBtn.style.display = 'inline-flex';
+  }
+
+  public clearWaypoint(): void {
+    this.waypoint = null;
+    this.clearWpBtn.style.display = 'none';
   }
 
   public setObjective(text: string): void {
@@ -371,6 +436,29 @@ export class GtaMinimap {
       }
     }
 
+    // Golden Waypoint Pin (clickable from full map!)
+    if (this.waypoint) {
+      const [wx, wy] = pin(this.waypoint.x, this.waypoint.z);
+      ctx.save();
+      ctx.translate(wx, wy);
+      ctx.scale(pulse, pulse);
+      ctx.fillStyle = '#ffcf40';
+      ctx.strokeStyle = '#241508';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(0, 2);
+      ctx.bezierCurveTo(-8, -7, -9, -18, 0, -18);
+      ctx.bezierCurveTo(9, -18, 8, -7, 0, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, -11, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
     // Player chevron in chosen team color!
     const [pScreenX, pScreenY] = toMap(px, pz);
     ctx.save();
@@ -413,7 +501,7 @@ export class GtaMinimap {
     const ctx = this.ctx;
     ctx.clearRect(0, 0, w, h);
 
-    const spanMeters = 280;
+    const spanMeters = this.getSpanMeters();
     const half = spanMeters * 0.5;
     const toMini = (wx: number, wz: number): [number, number] => [
       ((wx - (px - half)) / spanMeters) * w,

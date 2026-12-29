@@ -85,6 +85,7 @@ export interface EnemyTribe {
   hqHpBar: THREE.Mesh;
   alive: boolean;
   raidTimer: number;
+  relation: 'peace' | 'war';
 }
 
 interface Projectile {
@@ -420,7 +421,8 @@ export class TribeAndWildlifeSystem {
         hqGroup: hqG,
         hqHpBar: bar,
         alive: true,
-        raidTimer: 26 + i * 14,
+        raidTimer: 48 + i * 18,
+        relation: 'peace',
       };
       this.enemyTribes.push(tribe);
 
@@ -660,6 +662,8 @@ export class TribeAndWildlifeSystem {
       if (!v) return false;
       v.hp -= damage;
       v.hpBar.visible = true;
+      const hitTribe = this.enemyTribes.find((t) => t.id === v.tribeId);
+      if (hitTribe && hitTribe.relation !== 'war') hitTribe.relation = 'war';
       // Knockback + alert nearby tribe allies!
       const kAng = Math.atan2(v.x - playerX, v.z - playerZ);
       v.x += Math.sin(kAng) * 0.9;
@@ -685,6 +689,7 @@ export class TribeAndWildlifeSystem {
     if (target.kind === 'hq') {
       const t = this.enemyTribes.find((it) => it.id === target.id && it.alive);
       if (!t) return false;
+      if (t.relation !== 'war') t.relation = 'war';
       t.hqHp -= damage;
       t.hqHpBar.visible = true;
       cb.onHitFx(t.hqX, getTerrainHeight(t.hqX, t.hqZ) + 2.4, t.hqZ, t.color);
@@ -698,8 +703,86 @@ export class TribeAndWildlifeSystem {
     return false;
   }
 
+  public setTribeRelation(tribeId: number, relation: 'peace' | 'war'): void {
+    const t = this.enemyTribes.find((x) => x.id === tribeId);
+    if (!t) return;
+    t.relation = relation;
+    if (relation === 'peace') {
+      for (const v of this.villagers) {
+        if (v.tribeId === tribeId && (v.state === 'chase' || v.state === 'attack_hq')) {
+          v.state = 'patrol';
+        }
+      }
+    }
+  }
+
+  public isTribeHostile(tribeId: number): boolean {
+    if (tribeId === 0) return false;
+    const t = this.enemyTribes.find((x) => x.id === tribeId);
+    return Boolean(t && t.alive && t.relation === 'war');
+  }
+
   public getAliveEnemyCount(): number {
     return this.enemyTribes.filter((t) => t.alive).length;
+  }
+
+  private towerCooldowns = new Map<string, number>();
+
+  public fireFriendlyTowers(
+    dt: number,
+    towers: { uid: string; x: number; z: number; level: number }[],
+    onHitFx?: (x: number, y: number, z: number, color: string) => void,
+    onKillEnemy?: (x: number, z: number) => void
+  ): void {
+    for (const tw of towers) {
+      const rem = (this.towerCooldowns.get(tw.uid) ?? 0) - dt;
+      if (rem > 0) {
+        this.towerCooldowns.set(tw.uid, rem);
+        continue;
+      }
+      const range = 30 + (tw.level - 1) * 8;
+      let target: VillagerEntity | null = null;
+      let bestD = range;
+      for (const v of this.villagers) {
+        if (v.tribeId === 0 || !this.isTribeHostile(v.tribeId)) continue;
+        const d = Math.hypot(v.x - tw.x, v.z - tw.z);
+        if (d < bestD) {
+          bestD = d;
+          target = v;
+        }
+      }
+      if (!target) {
+        this.towerCooldowns.set(tw.uid, 0.25);
+        continue;
+      }
+      this.towerCooldowns.set(tw.uid, Math.max(0.85, 1.5 - (tw.level - 1) * 0.22));
+      const sy = getTerrainHeight(tw.x, tw.z) + 5.2;
+      const ty = getTerrainHeight(target.x, target.z) + 1.1;
+      // Visual golden arrow volley from watchtower roof + instant arrow hit resolution!
+      const mesh = new THREE.Mesh(this.projGeo, this.projMat);
+      mesh.position.set(tw.x, sy, tw.z);
+      mesh.lookAt(target.x, ty, target.z);
+      this.group.add(mesh);
+      const dir = new THREE.Vector3(target.x - tw.x, ty - sy, target.z - tw.z).normalize();
+      this.projectiles.push({
+        mesh,
+        vx: dir.x * 26,
+        vy: dir.y * 26,
+        vz: dir.z * 26,
+        life: Math.min(1.6, bestD / 26 + 0.08),
+        damage: 0,
+        label: 'Flèche de garde',
+      });
+      const dmg = 20 + (tw.level - 1) * 10;
+      target.hp -= dmg;
+      target.hpBar.visible = true;
+      onHitFx?.(target.x, ty, target.z, '#ffcf40');
+      if (target.hp <= 0) {
+        this.group.remove(target.group);
+        this.villagers = this.villagers.filter((x) => x.id !== target!.id);
+        onKillEnemy?.(target.x, target.z);
+      }
+    }
   }
 
   private fireProjectile(x: number, y: number, z: number, tx: number, ty: number, tz: number, dmg: number, label: string): void {
@@ -833,16 +916,17 @@ export class TribeAndWildlifeSystem {
       }
     }
 
-    // 2. Enemy Tribe aggressive coordinated raids!
+    // 2. Enemy Tribe raids (ONLY for tribes at war!)
     for (const t of this.enemyTribes) {
       if (!t.alive) continue;
       if (t.hqHp < t.hqMaxHp) {
         t.hqHpBar.visible = true;
         faceCam(t.hqHpBar, t.hqHp / t.hqMaxHp);
       }
+      if (t.relation !== 'war') continue;
       t.raidTimer -= dt;
       if (t.raidTimer <= 0) {
-        t.raidTimer = 28 + Math.random() * 14;
+        t.raidTimer = 34 + Math.random() * 14;
         const myEnemies = this.villagers.filter((v) => v.tribeId === t.id).length;
         if (myEnemies < 7) {
           // Spawn a dangerous squad: Scout/Brute + Archer!
@@ -881,14 +965,19 @@ export class TribeAndWildlifeSystem {
         v.hpBar.visible = false;
       }
 
+      const vIsHostileTribe = this.isTribeHostile(v.tribeId);
       let foe: VillagerEntity | null = null;
       let foeDist = v.tribeId === 0 ? 24 : 18;
-      for (const other of this.villagers) {
-        if (other.tribeId === v.tribeId) continue;
-        const d = Math.hypot(other.x - v.x, other.z - v.z);
-        if (d < foeDist) {
-          foeDist = d;
-          foe = other;
+      if (v.tribeId === 0 || vIsHostileTribe) {
+        for (const other of this.villagers) {
+          if (other.tribeId === v.tribeId) continue;
+          if (v.tribeId === 0 && !this.isTribeHostile(other.tribeId)) continue;
+          if (v.tribeId > 0 && other.tribeId !== 0 && !this.isTribeHostile(other.tribeId)) continue;
+          const d = Math.hypot(other.x - v.x, other.z - v.z);
+          if (d < foeDist) {
+            foeDist = d;
+            foe = other;
+          }
         }
       }
 
@@ -931,7 +1020,7 @@ export class TribeAndWildlifeSystem {
             if (idx < i) i--;
           }
         }
-      } else if (v.tribeId > 0 && (pd < 26 || v.state === 'attack_hq' || v.state === 'chase')) {
+      } else if (v.tribeId > 0 && vIsHostileTribe && (pd < 26 || v.state === 'attack_hq' || v.state === 'chase')) {
         const playerTC = cb.getPlayerTownCenter?.();
         const tcDist = playerTC ? Math.hypot(playerTC.x - v.x, playerTC.z - v.z) : 9999;
         const targetTC = Boolean(playerTC && tcDist < pd + 10);

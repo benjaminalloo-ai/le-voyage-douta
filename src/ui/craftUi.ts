@@ -19,6 +19,7 @@ import type { CraftingSystem, PlacedBuildingRecord } from '../gameplay/craftingS
 import { BLOCK_DEFS } from '../world/voxelBlocks';
 
 export type CraftTab = 'tools' | 'recipes' | 'trades' | 'village';
+export type CraftCatFilter = 'all' | 'material' | 'furniture' | 'workshop' | 'building' | 'defense' | 'maritime';
 
 const ROLE_LABELS: Record<VillagerRole, string> = {
   lumberjack: 'Bûcheron',
@@ -71,27 +72,26 @@ export class CraftUI {
   private voxelPlaceBtn: HTMLButtonElement;
   private activeCrateUid: string | null = null;
   private tab: CraftTab = 'recipes';
-  private tradeFilter: TradeId | 'all' = 'all';
+  private catFilter: 'all' | 'material' | 'furniture' | 'workshop' | 'building' | 'defense' | 'maritime' = 'all';
 
   constructor(
     container: HTMLElement,
     private crafting: CraftingSystem,
     private cb: CraftUiCallbacks
   ) {
-    // 1. Slide-out Atelier, Sac & Métiers drawer
+    // 1. Slide-out Atelier, Sac & Métiers drawer (icon+quantity streamlined!)
     this.drawerEl = document.createElement('div');
     this.drawerEl.className = 'craft-drawer';
     this.drawerEl.id = 'craft-drawer';
     this.drawerEl.innerHTML = `
       <div class="craft-head">
-        <span>${iconSvg('crate', 22)} Atelier & Inventaire</span>
+        <span>${iconSvg('crate', 24)} Atelier & Construction</span>
         <button class="craft-close" id="craft-close" aria-label="Fermer">✕</button>
       </div>
-      <div class="inv-hint">Touchez un aliment (baies, champi., viande, poisson) pour récupérer des PV</div>
-      <div class="inv-grid" id="inv-grid"></div>
+      <div class="inv-grid inv-icons-only" id="inv-grid"></div>
       <div class="chip-grid four" style="margin:10px 0 10px">
         <button class="chip" data-ctab="tools">Outils</button>
-        <button class="chip active" data-ctab="recipes">Fabriquer</button>
+        <button class="chip active" data-ctab="recipes">Construire</button>
         <button class="chip" data-ctab="trades">Métiers</button>
         <button class="chip" data-ctab="village" id="ctab-village">Village (0)</button>
       </div>
@@ -227,6 +227,11 @@ export class CraftUI {
     this.render();
   }
 
+  public openWorkshop(kind: 'sawmill' | 'workshop' | 'quarry' | 'herbalist' | 'fisher' | 'lumber'): void {
+    this.catFilter = kind === 'workshop' ? 'furniture' : 'material';
+    this.open('recipes');
+  }
+
   public close(): void {
     this.drawerEl.classList.remove('open');
   }
@@ -346,6 +351,15 @@ export class CraftUI {
   private recipeIconId(r: CraftRecipe): string {
     if (r.outputItem) return r.outputItem;
     if (r.isStorageCrate) return 'crate';
+    if (r.isUsable === 'table') return 'table';
+    if (r.isUsable === 'bench') return 'bench';
+    if (r.isHarbor) return 'harbor';
+    if (r.isBoat) return 'boat';
+    if (r.isArcherTower) return 'tower';
+    if (r.id === 'build_rampart_gate') return 'gate';
+    if (r.id.startsWith('build_rampart')) return 'rampart';
+    if (r.id === 'build_sawmill') return 'sawmill';
+    if (r.id === 'build_workshop') return 'workshop';
     if (r.spawnsRole === 'guard') return 'tool_spear';
     if (r.spawnsRole === 'fisher') return 'tool_rod';
     if (r.spawnsRole) return 'villager';
@@ -353,11 +367,22 @@ export class CraftUI {
     return 'plank';
   }
 
+  private renderCostTags(cost: Partial<Record<ResourceId, number>>, iconSize = 18): string {
+    return Object.entries(cost)
+      .map(([k, amt]) => {
+        const rid = k as ResourceId;
+        const have = this.crafting.getResourceCount(rid);
+        const ok = have >= (amt || 0);
+        return `<span class="cost-tag${ok ? ' ok' : ' miss'}" title="${RESOURCES[rid].name} (${have}/${amt})">${iconSvg(rid, iconSize)}<b>${amt}</b></span>`;
+      })
+      .join('');
+  }
+
   public render(): void {
     const villageTab = this.drawerEl.querySelector('#ctab-village');
     if (villageTab) villageTab.textContent = `Village (${this.crafting.buildings.length})`;
 
-    // Visual Illustrated SVG Inventory Grid
+    // Pure Icon + Quantity Visual Inventory Grid (no verbose text labels!)
     this.invGridEl.innerHTML = '';
     const allRes = [...RAW_RESOURCE_ORDER, ...REFINED_RESOURCE_ORDER];
     for (const id of allRes) {
@@ -369,11 +394,10 @@ export class CraftUI {
       slot.className = `inv-slot${qty > 0 ? '' : ' empty'}${isEdible && qty > 0 ? ' edible' : ''}`;
       slot.title = isEdible
         ? `${def.name} (+${def.healAmount} PV — toucher pour manger)`
-        : def.name;
+        : `${def.name} : ${qty}`;
       slot.innerHTML = `
-        <span class="inv-ico">${iconSvg(id, 28)}</span>
+        <span class="inv-ico">${iconSvg(id, 30)}</span>
         <span class="inv-qty">${qty}</span>
-        <span class="inv-lbl">${def.shortName}</span>
         ${isEdible && qty > 0 ? `<span class="inv-heal">+${def.healAmount}</span>` : ''}
       `;
       if (isEdible && qty > 0) {
@@ -396,7 +420,7 @@ export class CraftUI {
       if (this.crafting.tools.length === 0) {
         const emp = document.createElement('p');
         emp.className = 'craft-empty';
-        emp.textContent = 'Aucun outil dans le sac — forgez-en un ci-dessous !';
+        emp.textContent = 'Aucun outil — forgez-en un ci-dessous !';
         this.bodyEl.appendChild(emp);
       } else {
         const ownedList = document.createElement('div');
@@ -411,10 +435,10 @@ export class CraftUI {
           card.className = `recipe-card tool-owned${isEq ? ' equipped' : ''}`;
           card.innerHTML = `
             <div class="trade-row">
-              <div class="recipe-ico-box">${iconSvg(def.id, 30)}</div>
+              <div class="recipe-ico-box">${iconSvg(def.id, 32)}</div>
               <div style="flex:1;min-width:0">
                 <strong>${def.name}</strong>
-                <small>${isPassive ? 'Bouclier passif (-45 % dégâts)' : `${def.damage} dég. · Durabilité ${inst.durability}/${inst.maxDurability}`}</small>
+                <small>${isPassive ? 'Bouclier (-45 % dég.)' : `${def.damage} dég. · ${inst.durability}/${inst.maxDurability}`}</small>
                 <div class="xp-bar"><div class="xp-fill" style="width:${pct}%;background:${barCol}"></div></div>
               </div>
               ${
@@ -438,30 +462,21 @@ export class CraftUI {
       const forgeHead = document.createElement('div');
       forgeHead.className = 'drawer-subhead';
       forgeHead.style.marginTop = '12px';
-      forgeHead.textContent = 'Forger un outil (usure réelle)';
+      forgeHead.textContent = 'Forger';
       this.bodyEl.appendChild(forgeHead);
 
       const forgeList = document.createElement('div');
       forgeList.className = 'craft-list';
       for (const t of TOOLS) {
         const can = this.crafting.canCraftTool(t);
-        const costHtml = Object.entries(t.cost)
-          .map(([k, amt]) => {
-            const rid = k as ResourceId;
-            const have = this.crafting.getResourceCount(rid);
-            const ok = have >= (amt || 0);
-            return `<span class="cost-tag${ok ? ' ok' : ''}">${iconSvg(rid, 14)} ${have}/${amt}</span>`;
-          })
-          .join('');
         const card = document.createElement('div');
         card.className = 'recipe-card';
         card.innerHTML = `
           <div class="trade-row">
-            <div class="recipe-ico-box">${iconSvg(t.id, 30)}</div>
+            <div class="recipe-ico-box">${iconSvg(t.id, 32)}</div>
             <div style="flex:1;min-width:0">
               <strong>${t.name}</strong>
-              <small>${t.subtitle}</small>
-              <div class="cost-row">${costHtml}</div>
+              <div class="cost-row">${this.renderCostTags(t.cost, 17)}</div>
             </div>
             <button class="craft-action${can ? '' : ' disabled'}" ${can ? '' : 'disabled'}>Forger</button>
           </div>
@@ -511,13 +526,13 @@ export class CraftUI {
     if (this.tab === 'village') {
       const vHead = document.createElement('div');
       vHead.className = 'drawer-subhead';
-      vHead.innerHTML = `${iconSvg('villager', 20)} Villageois autonomes : <b>${this.cb.getFriendlyVillagerCount()}</b>`;
+      vHead.innerHTML = `${iconSvg('villager', 22)} Villageois : <b>${this.cb.getFriendlyVillagerCount()}</b>`;
       this.bodyEl.appendChild(vHead);
 
       if (this.crafting.buildings.length === 0) {
         const emp = document.createElement('p');
         emp.className = 'craft-empty';
-        emp.textContent = 'Construisez une cabane, un atelier, une herboristerie ou un poste de garde pour recruter des villageois autonomes !';
+        emp.textContent = 'Construisez vos ateliers, maisons, tours de garde et port !';
         this.bodyEl.appendChild(emp);
         return;
       }
@@ -532,42 +547,36 @@ export class CraftUI {
         const maxHp = b.maxHp ?? this.crafting.getBuildingMaxHp(b);
         const hp = Math.round(b.hp ?? maxHp);
         const upg = isDone && lvl < 3 ? this.crafting.canUpgradeBuilding(b.uid) : null;
+        const nextMinLvl = lvl < 3 ? recipe.upgradeMinLevel?.[(lvl + 1) as 2 | 3] : undefined;
+        const lvlLocked = Boolean(nextMinLvl && this.crafting.playerLevel < nextMinLvl);
         const row = document.createElement('div');
         row.className = 'poi-item';
         const roleBadge = recipe.isTownCenter
           ? `<span class="role-badge tc">♛ QG</span>`
-          : recipe.spawnsRole
-            ? `<span class="role-badge">+${recipe.spawnsCount ?? 1} ${ROLE_LABELS[recipe.spawnsRole]}</span>`
-            : recipe.isStorageCrate
-              ? `<span class="role-badge crate">Coffre</span>`
-              : '';
+          : recipe.isArcherTower
+            ? `<span class="role-badge tc">🏹 Archers</span>`
+            : recipe.spawnsRole
+              ? `<span class="role-badge">+${recipe.spawnsCount ?? 1} ${ROLE_LABELS[recipe.spawnsRole]}</span>`
+              : recipe.isStorageCrate
+                ? `<span class="role-badge crate">Coffre</span>`
+                : '';
         const statusTxt = !isDone
-          ? `🚧 Chantier ${Math.round(prog * 100)}%`
+          ? `🚧 ${Math.round(prog * 100)}%`
           : `Nv.${lvl}/3 · ${hp}/${maxHp} PV`;
         const upgBtnHtml = upg
-          ? `<button class="poi-tp upg${upg.ok ? '' : ' disabled'}" data-act="upg" ${upg.ok ? '' : 'disabled'} title="Améliorer vers Nv.${lvl + 1}">▲ Nv.${lvl + 1}</button>`
+          ? `<button class="poi-tp upg${upg.ok ? '' : ' disabled'}" data-act="upg" ${upg.ok ? '' : 'disabled'} title="Améliorer vers Nv.${lvl + 1}">${lvlLocked ? `🔒 Nv.${nextMinLvl}` : `▲ Nv.${lvl + 1}`}</button>`
           : '';
         row.innerHTML = `
           <div style="flex:1;min-width:0">
             <strong>${recipe.name} ${roleBadge}</strong>
-            <small>${statusTxt} · x:${Math.round(b.x)} z:${Math.round(b.z)}</small>
-            ${
-              upg?.cost
-                ? `<div class="cost-row" style="margin-top:3px">${Object.entries(upg.cost)
-                    .map(([k, amt]) => {
-                      const rid = k as ResourceId;
-                      const have = this.crafting.getResourceCount(rid);
-                      return `<span class="cost-tag${have >= (amt || 0) ? ' ok' : ''}">${iconSvg(rid, 12)} ${have}/${amt}</span>`;
-                    })
-                    .join('')}</div>`
-                : ''
-            }
+            <small>${statusTxt}</small>
+            ${upg?.cost ? `<div class="cost-row" style="margin-top:4px">${this.renderCostTags(upg.cost, 16)}</div>` : ''}
           </div>
           <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end">
             ${upgBtnHtml}
             ${recipe.isStorageCrate ? '<button class="poi-tp" data-act="open">Ouvrir</button>' : ''}
             <button class="poi-tp" data-act="go">Aller</button>
-            <button class="poi-tp danger" data-act="del" title="Rembourse 100 % des matériaux">✕</button>
+            <button class="poi-tp danger" data-act="del" title="Rembourse 100 %">✕</button>
           </div>
         `;
         row.querySelector('[data-act="upg"]')?.addEventListener('click', () => {
@@ -591,19 +600,24 @@ export class CraftUI {
       return;
     }
 
-    // Recipes tab with trade filter chips & rich SVG icons
+    // Streamlined Construction tab with Category Tabs + Icon+Qty costs!
     const filterRow = document.createElement('div');
     filterRow.className = 'filter-row';
-    const filters: { id: TradeId | 'all'; label: string }[] = [
+    const filters: { id: CraftCatFilter; label: string }[] = [
       { id: 'all', label: 'Tout' },
-      ...TRADES.map((t) => ({ id: t.id, label: t.name })),
+      { id: 'material', label: 'Matériaux' },
+      { id: 'furniture', label: 'Mobilier' },
+      { id: 'workshop', label: 'Ateliers' },
+      { id: 'building', label: 'Maisons' },
+      { id: 'defense', label: 'Défense' },
+      { id: 'maritime', label: 'Port & Bateau' },
     ];
     for (const f of filters) {
       const btn = document.createElement('button');
-      btn.className = `filter-chip${this.tradeFilter === f.id ? ' active' : ''}`;
+      btn.className = `filter-chip${this.catFilter === f.id ? ' active' : ''}`;
       btn.textContent = f.label;
       btn.addEventListener('click', () => {
-        this.tradeFilter = f.id;
+        this.catFilter = f.id;
         this.render();
       });
       filterRow.appendChild(btn);
@@ -612,32 +626,25 @@ export class CraftUI {
 
     const list = document.createElement('div');
     list.className = 'craft-list';
-    const shown = RECIPES.filter((r) => this.tradeFilter === 'all' || r.trade === this.tradeFilter);
+    const shown = RECIPES.filter((r) => this.catFilter === 'all' || r.category === this.catFilter);
     for (const r of shown) {
       const check = this.crafting.canCraft(r);
-      const tDef = TRADES.find((t) => t.id === r.trade)!;
-      const costHtml = Object.entries(r.cost)
-        .map(([k, amt]) => {
-          const rid = k as ResourceId;
-          const have = this.crafting.getResourceCount(rid);
-          const enough = have >= (amt || 0);
-          return `<span class="cost-tag${enough ? ' ok' : ''}">${iconSvg(rid, 14)} ${have}/${amt}</span>`;
-        })
-        .join('');
       const roleTag = r.spawnsRole
         ? `<span class="role-badge">+${r.spawnsCount ?? 1} ${ROLE_LABELS[r.spawnsRole]}</span>`
+        : '';
+      const outBadge = r.outputItem
+        ? `<span class="cost-tag out-tag">→ ${iconSvg(r.outputItem, 16)}<b>${r.outputQty ?? 1}</b></span>`
         : '';
       const card = document.createElement('div');
       card.className = 'recipe-card';
       card.innerHTML = `
         <div class="trade-row">
-          <div class="recipe-ico-box">${iconSvg(this.recipeIconId(r), 28)}</div>
+          <div class="recipe-ico-box">${iconSvg(this.recipeIconId(r), 32)}</div>
           <div style="flex:1;min-width:0">
             <strong>${r.name} ${roleTag}</strong>
-            <small>${r.subtitle}</small>
             <div class="cost-row">
-              <span class="trade-badge" style="border-color:${tDef.color};color:${tDef.color}">${tDef.name} Nv.${r.minLevel}</span>
-              ${costHtml}
+              ${this.renderCostTags(r.cost, 17)}
+              ${outBadge}
             </div>
           </div>
           <button class="craft-action${check.ok ? '' : ' disabled'}" ${check.ok ? '' : 'disabled'}>

@@ -168,22 +168,19 @@ export class BuildPlacementManager {
     }
   }
 
-  public instantiate(rec: PlacedBuildingRecord, recipe: CraftRecipe, instantIfDone = false): void {
-    if (!recipe.modelKey) return;
-    const parts = this.getModelParts(recipe.modelKey);
+  private resolveModelKey(recipe: CraftRecipe, level: number): string {
+    if (level >= 3 && recipe.upgradeModels?.[3]) return recipe.upgradeModels[3];
+    if (level >= 2 && recipe.upgradeModels?.[2]) return recipe.upgradeModels[2];
+    if (level >= 3 && recipe.upgradeModels?.[2]) return recipe.upgradeModels[2];
+    return recipe.modelKey || '';
+  }
+
+  private fillStructGroup(structGroup: THREE.Group, recipe: CraftRecipe, level: number, teamMats: THREE.MeshStandardMaterial[]): void {
+    while (structGroup.children.length > 0) structGroup.remove(structGroup.children[0]);
+    teamMats.length = 0;
+    const mk = this.resolveModelKey(recipe, level);
+    const parts = this.getModelParts(mk) || (recipe.modelKey ? this.getModelParts(recipe.modelKey) : null);
     if (!parts) return;
-
-    const g = new THREE.Group();
-    const y = getTerrainHeight(rec.x, rec.z);
-    g.position.set(rec.x, y + (recipe.yOffset ?? -0.10), rec.z);
-    g.rotation.y = rec.rotY;
-
-    const level = rec.level ?? 1;
-    const baseScale = (recipe.scale ?? 1.0) * (1 + (level - 1) * 0.08);
-    const structGroup = new THREE.Group();
-    structGroup.scale.setScalar(baseScale);
-
-    const teamMats: THREE.MeshStandardMaterial[] = [];
     for (const p of parts) {
       let mat = p.material;
       const mn = (mat.name || '').toLowerCase();
@@ -202,9 +199,35 @@ export class BuildPlacementManager {
       if (shouldOutlineWorldPart(p)) attachToonOutline(mesh, 'prop');
       structGroup.add(mesh);
     }
+  }
+
+  public instantiate(rec: PlacedBuildingRecord, recipe: CraftRecipe, instantIfDone = false): void {
+    if (!recipe.modelKey) return;
+    const parts = this.getModelParts(recipe.modelKey);
+    if (!parts) return;
+
+    const g = new THREE.Group();
+    const ty = getTerrainHeight(rec.x, rec.z);
+    const wy = getWaterSurfaceHeight(rec.x, rec.z);
+    const y = recipe.isBoat
+      ? (wy ?? ty) + 0.08
+      : recipe.isHarbor && wy !== null
+        ? wy - 0.12
+        : ty + (recipe.yOffset ?? -0.10);
+    g.position.set(rec.x, y, rec.z);
+    g.rotation.y = rec.rotY;
+
+    const level = rec.level ?? 1;
+    const baseScale = (recipe.scale ?? 1.0) * (1 + (level - 1) * 0.06);
+    const structGroup = new THREE.Group();
+    structGroup.scale.setScalar(baseScale);
+
+    const teamMats: THREE.MeshStandardMaterial[] = [];
+    this.fillStructGroup(structGroup, recipe, level, teamMats);
     g.add(structGroup);
 
-    const isDone = (rec.buildProgress ?? (instantIfDone ? 1 : 0)) >= 1;
+    const isDone = instantIfDone || (rec.buildProgress ?? 0) >= 1;
+    if (isDone) rec.buildProgress = 1;
     const buildProgress = isDone ? 1 : Math.max(0, rec.buildProgress ?? 0);
     const buildDuration = recipe.buildDuration ?? 8;
 
@@ -296,14 +319,36 @@ export class BuildPlacementManager {
     const recipe = RECIPE_MAP[rec.recipeId];
     inst.level = rec.level ?? inst.level + 1;
     inst.buildProgress = 0;
-    inst.buildDuration = Math.max(7, Math.round((recipe?.buildDuration ?? 10) * 0.72));
-    inst.baseScale = (recipe?.scale ?? 1.0) * (1 + (inst.level - 1) * 0.08);
+    inst.buildDuration = Math.max(6, Math.round((recipe?.buildDuration ?? 10) * 0.68));
+    inst.baseScale = (recipe?.scale ?? 1.0) * (1 + (inst.level - 1) * 0.06);
+    if (recipe) this.fillStructGroup(inst.structGroup, recipe, inst.level, inst.teamMats);
     if (inst.scaffoldGroup) inst.scaffoldGroup.visible = true;
     inst.progressBarBg.visible = true;
     if (inst.levelSprite) inst.group.remove(inst.levelSprite);
     inst.levelSprite = makeLevelBadge(inst.level, this.teamColorHex);
     inst.levelSprite.position.y = (recipe?.lightY ?? 2.6) + 2.95;
     inst.group.add(inst.levelSprite);
+  }
+
+  public moveBoat(uid: string, x: number, z: number, rotY: number, bobY = 0): void {
+    const inst = this.placed.get(uid);
+    if (!inst) return;
+    const wy = getWaterSurfaceHeight(x, z);
+    const ty = getTerrainHeight(x, z);
+    inst.x = x;
+    inst.z = z;
+    inst.group.position.set(x, (wy ?? ty) + 0.08 + bobY, z);
+    inst.group.rotation.y = rotY;
+  }
+
+  public getBoatInstances(): { uid: string; x: number; z: number; rotY: number }[] {
+    const out: { uid: string; x: number; z: number; rotY: number }[] = [];
+    for (const inst of this.placed.values()) {
+      if (inst.recipeId === 'build_boat' && inst.buildProgress >= 1) {
+        out.push({ uid: inst.uid, x: inst.x, z: inst.z, rotY: inst.group.rotation.y });
+      }
+    }
+    return out;
   }
 
   public remove(uid: string): void {
@@ -387,6 +432,14 @@ export class BuildPlacementManager {
         inst.structGroup.scale.setScalar(inst.baseScale);
       }
 
+      // Gentle bobbing for floating fishing boats
+      if (inst.recipeId === 'build_boat' && inst.buildProgress >= 1) {
+        const wy = getWaterSurfaceHeight(inst.x, inst.z);
+        if (wy !== null) {
+          inst.group.position.y = wy + 0.08 + Math.sin(elapsed * 2.1 + inst.x) * 0.05;
+        }
+      }
+
       // 2. HP bar when damaged
       if (rec && rec.maxHp && rec.hp !== undefined && rec.hp < rec.maxHp && inst.buildProgress >= 1) {
         const ratio = Math.max(0.02, rec.hp / rec.maxHp);
@@ -411,19 +464,31 @@ export class BuildPlacementManager {
     // 4. Placement Ghost preview
     if (!this.activeRecipe) return;
     const rad = Math.max(1.2, this.activeRecipe.colliderRadius ?? 1.2);
-    const dist = Math.max(4.4, rad + 3.2);
+    const dist = this.activeRecipe.isBoat ? 6.2 : this.activeRecipe.isHarbor ? 5.6 : Math.max(4.4, rad + 3.2);
     const gx = playerPos.x - Math.sin(camYaw) * dist;
     const gz = playerPos.z - Math.cos(camYaw) * dist;
     const gy = getTerrainHeight(gx, gz);
     const wY = getWaterSurfaceHeight(gx, gz);
     const [, ny] = getTerrainNormal(gx, gz);
 
+    const ghostY = this.activeRecipe.isBoat
+      ? (wY ?? gy) + 0.08
+      : this.activeRecipe.isHarbor && wY !== null
+        ? wY - 0.12
+        : gy + (this.activeRecipe.yOffset ?? -0.10);
     this.ghostPos.set(gx, gy, gz);
-    this.ghostGroup.position.set(gx, gy + (this.activeRecipe.yOffset ?? -0.10), gz);
+    this.ghostGroup.position.set(gx, ghostY, gz);
     this.ghostGroup.rotation.y = this.ghostRotY;
 
-    let ok = ny > 0.78 && (wY === null || gy > wY + 0.18);
-    if (ok && rad > 0.2) {
+    let ok: boolean;
+    if (this.activeRecipe.isBoat) {
+      ok = wY !== null && gy < wY - 0.05;
+    } else if (this.activeRecipe.isHarbor) {
+      ok = wY !== null && gy > wY - 4.2 && gy < wY + 2.4;
+    } else {
+      ok = ny > 0.78 && (wY === null || gy > wY + 0.18);
+    }
+    if (ok && rad > 0.2 && !this.activeRecipe.isBoat && !this.activeRecipe.isHarbor) {
       for (const c of this.worldColliders) {
         const minD = rad + c.r * 0.75;
         if ((gx - c.x) ** 2 + (gz - c.z) ** 2 < minD * minD) {

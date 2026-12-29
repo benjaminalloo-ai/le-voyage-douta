@@ -75,6 +75,7 @@ export class CraftingSystem {
     leather: 1,
     wool: 0,
     plank: 4,
+    beam: 2,
     cut_stone: 2,
     rope: 2,
   };
@@ -404,15 +405,31 @@ export class CraftingSystem {
     return out;
   }
 
-  public canUpgradeBuilding(uid: string): { ok: boolean; reason?: string; cost?: Partial<Record<ResourceId, number>> } {
+  public canUpgradeBuilding(uid: string): { ok: boolean; reason?: string; cost?: Partial<Record<ResourceId, number>>; minLevel?: number } {
     const rec = this.buildings.find((b) => b.uid === uid);
     if (!rec) return { ok: false, reason: 'Introuvable' };
     if ((rec.buildProgress ?? 1) < 1) return { ok: false, reason: 'En construction' };
-    if ((rec.level ?? 1) >= 3) return { ok: false, reason: 'Niveau max (3)' };
+    const lvl = rec.level ?? 1;
+    if (lvl >= 3) return { ok: false, reason: 'Niveau max (3)' };
+    const recipe = RECIPE_MAP[rec.recipeId];
     const cost = this.getUpgradeCost(rec);
     if (!cost) return { ok: false, reason: 'Non améliorable' };
-    if (!this.canSpendCost(cost)) return { ok: false, reason: 'Ressources insuffisantes', cost };
-    return { ok: true, cost };
+    const nextLvl = (lvl + 1) as 2 | 3;
+    const minLevel = recipe?.upgradeMinLevel?.[nextLvl] ?? (nextLvl === 2 ? 1 : 2);
+    if (this.playerLevel < minLevel) {
+      return { ok: false, reason: `Requiert Nv.${minLevel}`, cost, minLevel };
+    }
+    if (!this.canSpendCost(cost)) return { ok: false, reason: 'Ressources insuffisantes', cost, minLevel };
+    return { ok: true, cost, minLevel };
+  }
+
+  public barter(give: ResourceId, giveQty: number, get: ResourceId, getQty: number): boolean {
+    if ((this.inventory[give] || 0) < giveQty) return false;
+    this.inventory[give] = Math.max(0, (this.inventory[give] || 0) - giveQty);
+    this.inventory[get] = (this.inventory[get] || 0) + getQty;
+    this.gainPlayerXp(12);
+    this.save();
+    return true;
   }
 
   public upgradeBuilding(uid: string): PlacedBuildingRecord | null {
@@ -562,7 +579,7 @@ export class CraftingSystem {
   public resetForNewGame(): void {
     this.inventory = {
       wood: 10, stone: 8, flint: 4, plant: 6, berry: 4, mushroom: 2,
-      crystal: 1, meat: 1, fish: 0, leather: 1, wool: 0, plank: 4, cut_stone: 2, rope: 2,
+      crystal: 1, meat: 1, fish: 0, leather: 1, wool: 0, plank: 4, beam: 2, cut_stone: 2, rope: 2,
     };
     this.trades = {
       lumberjack: { level: 1, xp: 0 }, stonemason: { level: 1, xp: 0 },
