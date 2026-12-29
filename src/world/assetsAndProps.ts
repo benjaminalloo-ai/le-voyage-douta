@@ -17,6 +17,7 @@ import {
 import { seededRng, fbm2D } from '../core/noise';
 import type { ColliderCircle, QualityPreset, WorldState } from '../core/types';
 import { createVectorFernTexture, createPaintedMossStoneTexture } from './stylizedTextures';
+import { attachToonOutline, createInstancedOutline, shouldOutlineWorldPart } from '../core/toonOutline';
 
 import type { ResourceId } from '../core/craftingData';
 
@@ -96,8 +97,10 @@ export class WorldAssets {
   private oakMatrices: THREE.Matrix4[] = [];
   private oakPositions: THREE.Vector3[] = [];
   private oakLod0Parts: THREE.InstancedMesh[] = [];
+  private oakLod0Outlines: THREE.InstancedMesh[] = [];
   private oakLod1Parts: THREE.InstancedMesh[] = [];
   private scaledScatterMeshes: { mesh: THREE.InstancedMesh; maxCount: number; tier: 'decor' | 'micro' | 'tree' }[] = [];
+  private scaledOutlinePairs: { src: THREE.InstancedMesh; out: THREE.InstancedMesh }[] = [];
   private lastDecorScale = -1;
   private lastTreeScale = -1;
   private lastOakUpdateX = 1e9;
@@ -685,6 +688,7 @@ export class WorldAssets {
       const mesh = new THREE.Mesh(p.geometry, p.material);
       mesh.castShadow = !p.isFoliage;
       mesh.receiveShadow = true;
+      if (shouldOutlineWorldPart(p)) attachToonOutline(mesh, 'prop');
       heroOakGroup.add(mesh);
     }
     this.group.add(heroOakGroup);
@@ -701,6 +705,7 @@ export class WorldAssets {
         const mesh = new THREE.Mesh(p.geometry, p.material);
         mesh.castShadow = cast && !p.isFoliage;
         mesh.receiveShadow = true;
+        if (shouldOutlineWorldPart(p)) attachToonOutline(mesh, 'prop');
         g.add(mesh);
       }
       this.group.add(g);
@@ -1274,6 +1279,13 @@ export class WorldAssets {
       im.frustumCulled = false;
       this.group.add(im);
       this.oakLod0Parts.push(im);
+      if (shouldOutlineWorldPart(p)) {
+        const out = createInstancedOutline(im, 'prop');
+        if (out) {
+          this.group.add(out);
+          this.oakLod0Outlines.push(out);
+        }
+      }
     }
     for (const p of loaded.get('oak_lod1')!) {
       const im = new THREE.InstancedMesh(p.geometry, p.material, this.oakMatrices.length);
@@ -1314,6 +1326,13 @@ export class WorldAssets {
         im.computeBoundingSphere();
         this.group.add(im);
         if (tier) this.scaledScatterMeshes.push({ mesh: im, maxCount: mats.length, tier });
+        if (shouldOutlineWorldPart(p) && tier !== 'micro' && key !== 'bush' && key !== 'berry_bush' && key !== 'reeds') {
+          const out = createInstancedOutline(im, 'prop');
+          if (out) {
+            this.group.add(out);
+            if (tier) this.scaledOutlinePairs.push({ src: im, out });
+          }
+        }
       }
     };
 
@@ -1724,6 +1743,13 @@ export class WorldAssets {
         im.computeBoundingSphere();
         this.group.add(im);
         if (tier) this.scaledScatterMeshes.push({ mesh: im, maxCount: mats.length, tier });
+        if (shouldOutlineWorldPart(p) && tier !== 'micro') {
+          const out = createInstancedOutline(im, 'prop');
+          if (out) {
+            this.group.add(out);
+            if (tier) this.scaledOutlinePairs.push({ src: im, out });
+          }
+        }
       }
     }
   }
@@ -1882,6 +1908,13 @@ export class WorldAssets {
         im.computeBoundingSphere();
         this.group.add(im);
         this.scaledScatterMeshes.push({ mesh: im, maxCount: mats.length, tier });
+        if (shouldOutlineWorldPart(p) && tier !== 'micro') {
+          const out = createInstancedOutline(im, 'prop');
+          if (out) {
+            this.group.add(out);
+            this.scaledOutlinePairs.push({ src: im, out });
+          }
+        }
       }
     }
   }
@@ -2220,6 +2253,13 @@ export class WorldAssets {
         im.computeBoundingSphere();
         this.group.add(im);
         this.scaledScatterMeshes.push({ mesh: im, maxCount: mats.length, tier });
+        if (shouldOutlineWorldPart(p) && tier !== 'micro') {
+          const out = createInstancedOutline(im, 'prop');
+          if (out) {
+            this.group.add(out);
+            this.scaledOutlinePairs.push({ src: im, out });
+          }
+        }
       }
     }
   }
@@ -2290,6 +2330,7 @@ export class WorldAssets {
         const mesh = new THREE.Mesh(p.geometry, p.material);
         mesh.castShadow = cast && !p.isFoliage;
         mesh.receiveShadow = true;
+        if (shouldOutlineWorldPart(p)) attachToonOutline(mesh, 'prop');
         g.add(mesh);
       }
       this.group.add(g);
@@ -2577,6 +2618,13 @@ export class WorldAssets {
         im.computeBoundingSphere();
         this.group.add(im);
         this.scaledScatterMeshes.push({ mesh: im, maxCount: mats.length, tier });
+        if (shouldOutlineWorldPart(p) && tier !== 'micro') {
+          const out = createInstancedOutline(im, 'prop');
+          if (out) {
+            this.group.add(out);
+            this.scaledOutlinePairs.push({ src: im, out });
+          }
+        }
       }
     }
 
@@ -2954,6 +3002,11 @@ export class WorldAssets {
           entry.mesh.count = target;
         }
       }
+      for (let i = 0; i < this.scaledOutlinePairs.length; i++) {
+        const pair = this.scaledOutlinePairs[i];
+        pair.out.visible = pair.src.visible;
+        pair.out.count = pair.src.count;
+      }
     }
 
     // Flickering warm campfire light + rising embers
@@ -3045,6 +3098,9 @@ export class WorldAssets {
       for (const im of this.oakLod0Parts) {
         im.count = c0;
         im.instanceMatrix.needsUpdate = true;
+      }
+      for (const out of this.oakLod0Outlines) {
+        out.count = c0;
       }
       for (const im of this.oakLod1Parts) {
         im.count = c1;

@@ -3,6 +3,7 @@ import { RECIPE_MAP, type CraftRecipe } from '../core/craftingData';
 import { getTerrainHeight, getTerrainNormal, getWaterSurfaceHeight } from './terrainMath';
 import type { ColliderCircle } from '../core/types';
 import type { PlacedBuildingRecord } from '../gameplay/craftingSystem';
+import { attachToonOutline, shouldOutlineWorldPart } from '../core/toonOutline';
 import type { MeshPart } from './assetsAndProps';
 
 interface PlacedInstance {
@@ -198,6 +199,7 @@ export class BuildPlacementManager {
       const mesh = new THREE.Mesh(p.geometry, mat);
       mesh.castShadow = !p.isFoliage && !p.isFlower;
       mesh.receiveShadow = true;
+      if (shouldOutlineWorldPart(p)) attachToonOutline(mesh, 'prop');
       structGroup.add(mesh);
     }
     g.add(structGroup);

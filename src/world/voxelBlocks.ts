@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { attachToonOutline } from '../core/toonOutline';
 import { getTerrainHeight, getWaterSurfaceHeight } from './terrainMath';
 import type { VoxelBlockRecord } from '../gameplay/saveManager';
 
@@ -330,6 +331,7 @@ export class VoxelBlockSystem {
     mesh.rotation.y = rec.rotY;
     mesh.castShadow = this.shadowsEnabled && !def.transparent;
     mesh.receiveShadow = this.shadowsEnabled;
+    if (!def.transparent && !def.hasLight) attachToonOutline(mesh, 'prop');
     this.group.add(mesh);
     this.meshes.set(rec.id, mesh);
     this.blockByCell.set(this.cellKey(rec.gx, rec.gy, rec.gz), rec);

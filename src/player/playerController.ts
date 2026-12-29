@@ -6,6 +6,7 @@ import { OutaShellFur, type ShellFurUpdateParams } from './outaShellFur';
 import { buildMiiInstance, makeNameplate, type MiiConfig } from './miiSystem';
 import { bindHumanoidRig, animateHumanoid, type HumanoidRigRefs } from './characterAnim';
 import { createBlobShadow } from './blobShadow';
+import { attachToonOutline } from '../core/toonOutline';
 import type { VoxelBlockSystem } from '../world/voxelBlocks';
 
 const PRESET_ORDER: CameraPresetId[] = ['close', 'balanced', 'far', 'cinematic', 'first_person'];
@@ -265,6 +266,7 @@ export class PlayerRig {
         // Attach real-time volumetric Shell Fur directly onto Outa_FurBody!
         this.shellFur?.dispose();
         this.shellFur = new OutaShellFur(mesh, quality);
+        attachToonOutline(mesh, 'fur');
         return;
       }
 
@@ -281,6 +283,7 @@ export class PlayerRig {
         });
         applyFakeSss(phys, 0xff5a3c, 0.44, this.sssBundles);
         mesh.material = phys;
+        attachToonOutline(mesh, 'char');
         return;
       }
 
@@ -292,6 +295,15 @@ export class PlayerRig {
         const sssStr = nm.startsWith('Outa_Ear_') ? 0.52 : isFace ? 0.38 : 0.34;
         applyFakeSss(m, sssCol, sssStr, this.sssBundles);
         mesh.material = m;
+        if (nm !== 'Outa_Tongue' && nm !== 'Outa_Lips') attachToonOutline(mesh, 'char');
+        return;
+      }
+
+      if (!nm.startsWith('Outa_LashLine_') && !nm.startsWith('Outa_ShellFur') && nm !== 'Outa_Teeth') {
+        const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+        if (mat && !mat.transparent && (mat as THREE.MeshStandardMaterial).alphaTest === 0) {
+          attachToonOutline(mesh, 'char');
+        }
       }
     });
 
@@ -410,7 +422,7 @@ export class PlayerRig {
     this.shellFur?.setQuality(this.activeMode === 'outa' ? quality : 'eco_plus');
     if (this.miiModel) {
       this.miiModel.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh) {
+        if ((o as THREE.Mesh).isMesh && !o.name.startsWith('ToonOutline_')) {
           o.castShadow = shadowsOn;
           o.receiveShadow = shadowsOn;
         }
@@ -449,7 +461,11 @@ export class PlayerRig {
     if (!proto) return;
     const clone = proto.clone(true);
     clone.traverse((c) => {
-      if ((c as THREE.Mesh).isMesh) c.castShadow = true;
+      const m = c as THREE.Mesh;
+      if (m.isMesh && !m.name.startsWith('ToonOutline_')) {
+        m.castShadow = true;
+        attachToonOutline(m, 'char');
+      }
     });
     clone.scale.setScalar(key === 'tool_rod' ? 1.05 : key === 'tool_spear' ? 1.15 : 1.0);
     // Diagonal heroic explorer stance angling flint blade up-right in 3rd-person view!

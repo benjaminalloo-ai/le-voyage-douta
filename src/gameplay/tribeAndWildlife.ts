@@ -12,6 +12,7 @@ import {
   type AnimalRigRefs,
 } from '../player/characterAnim';
 import { createBlobShadow } from '../player/blobShadow';
+import { attachToonOutline } from '../core/toonOutline';
 import type { VoxelBlockSystem } from '../world/voxelBlocks';
 
 export type AnimalKind = 'rabbit' | 'boar' | 'deer' | 'fox' | 'wolf' | 'bear' | 'sheep' | 'camel' | 'crab' | 'goat';
@@ -167,7 +168,7 @@ export class TribeAndWildlifeSystem {
     for (const a of this.animals) {
       a.blobShadow.visible = !on;
       a.group.traverse((c) => {
-        if ((c as THREE.Mesh).isMesh && c !== a.blobShadow && c !== a.hpBar) {
+        if ((c as THREE.Mesh).isMesh && c !== a.blobShadow && c !== a.hpBar && !c.name.startsWith('ToonOutline_')) {
           c.castShadow = on;
           c.receiveShadow = on;
         }
@@ -176,7 +177,7 @@ export class TribeAndWildlifeSystem {
     for (const v of this.villagers) {
       v.blobShadow.visible = !on;
       v.group.traverse((c) => {
-        if ((c as THREE.Mesh).isMesh && c !== v.blobShadow && c !== v.hpBar) {
+        if ((c as THREE.Mesh).isMesh && c !== v.blobShadow && c !== v.hpBar && !c.name.startsWith('ToonOutline_')) {
           c.castShadow = on;
           c.receiveShadow = on;
         }
@@ -201,11 +202,12 @@ export class TribeAndWildlifeSystem {
   private cloneProto(key: string, tintHex?: number): THREE.Group {
     const g = new THREE.Group();
     const proto = this.models.get(key);
+    const outlineKind = key.startsWith('house_') ? 'prop' : 'char';
     if (proto) {
       const c = proto.clone(true);
       if (tintHex !== undefined) {
         c.traverse((ch) => {
-          if ((ch as THREE.Mesh).isMesh) {
+          if ((ch as THREE.Mesh).isMesh && !ch.name.startsWith('ToonOutline_')) {
             const m = ch as THREE.Mesh;
             const mat = (Array.isArray(m.material) ? m.material[0] : m.material).clone() as THREE.MeshStandardMaterial;
             if (mat.name.toLowerCase().includes('banner') || mat.name.toLowerCase().includes('glow')) {
@@ -218,13 +220,22 @@ export class TribeAndWildlifeSystem {
             m.material = mat;
             m.castShadow = this.shadowsEnabled;
             m.receiveShadow = this.shadowsEnabled;
+            if (!mat.transparent && mat.alphaTest === 0 && !mat.name.toLowerCase().includes('window') && !mat.name.toLowerCase().includes('glow')) {
+              attachToonOutline(m, outlineKind);
+            }
           }
         });
       } else {
         c.traverse((ch) => {
-          if ((ch as THREE.Mesh).isMesh) {
-            ch.castShadow = this.shadowsEnabled;
-            ch.receiveShadow = this.shadowsEnabled;
+          if ((ch as THREE.Mesh).isMesh && !ch.name.startsWith('ToonOutline_')) {
+            const m = ch as THREE.Mesh;
+            const mat = Array.isArray(m.material) ? m.material[0] : m.material;
+            m.castShadow = this.shadowsEnabled;
+            m.receiveShadow = this.shadowsEnabled;
+            if (mat && !mat.transparent && (mat as THREE.MeshStandardMaterial).alphaTest === 0) {
+              const mn = (mat.name || '').toLowerCase();
+              if (!mn.includes('window') && !mn.includes('glow')) attachToonOutline(m, outlineKind);
+            }
           }
         });
       }

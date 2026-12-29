@@ -12,6 +12,7 @@ import {
 import { RECIPE_MAP, RESOURCES, TOOL_MAP, TRADE_MAP, type CraftRecipe, type ToolDef } from './core/craftingData';
 import { clamp, lerp } from './core/noise';
 import { PhotorealPostPipeline } from './core/postPipeline';
+import { isToonOutlinesEnabled, setToonOutlinesEnabled, updateToonOutlineUniforms } from './core/toonOutline';
 import { TerrainSystem } from './world/terrainSystem';
 import { SkySystem } from './environment/skySystem';
 import { SunbeamSystem } from './environment/sunbeams';
@@ -1648,6 +1649,8 @@ async function bootstrap() {
       applyQuality(q);
       hud.syncDrawerUi();
     },
+    setOutlines: (on: boolean) => setToonOutlinesEnabled(on),
+    getOutlines: () => isToonOutlinesEnabled(),
     setAo: (on: boolean) => {
       state.aoEnabled = on;
       hud.syncDrawerUi();
@@ -1805,6 +1808,12 @@ async function bootstrap() {
       sky.colors.dayFactor,
       activeFog ? activeFog.color : sky.colors.fogColor,
       activeFog ? activeFog.density : 0.0023
+    );
+    updateToonOutlineUniforms(
+      activeFog ? activeFog.color : sky.colors.fogColor,
+      activeFog ? activeFog.density : 0.0023,
+      sky.colors.dayFactor,
+      sky.colors.sunsetFactor
     );
     // Tick 5.0-second player harvest animation & cancel cleanly if player walks away!
     if (activeHarvest) {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { VillagerRole } from '../core/craftingData';
 import { getWovenFabricNormal, getLeatherNormal, getKnitWoolNormal } from './miiTextures';
+import { attachToonOutline } from '../core/toonOutline';
 
 export type MiiHairStyle = 'spiky' | 'bob' | 'ponytail' | 'long' | 'curly' | 'bun' | 'braid' | 'mohawk' | 'wavy' | 'none';
 export type MiiEyeStyle = 'round' | 'happy' | 'sharp';
@@ -486,6 +487,31 @@ export function buildMiiInstance(proto: THREE.Object3D, cfg: MiiConfig, castShad
     const o = toRemove[i];
     o.parent?.remove(o);
   }
+
+  // Add warm-ink cartoon outlines to kept solid silhouette parts (skipping flat facial details & iris)
+  clone.traverse((obj) => {
+    if (!(obj as THREE.Mesh).isMesh) return;
+    const mesh = obj as THREE.Mesh;
+    const nm = mesh.name || '';
+    if (
+      nm.startsWith('ToonOutline_') ||
+      nm.startsWith('Mii_Eyes_') ||
+      nm.startsWith('Mii_Brows_') ||
+      nm.startsWith('Mii_Mouth_') ||
+      nm.startsWith('Mii_Acc_Freckles') ||
+      nm.startsWith('Mii_Acc_Glasses') ||
+      nm.startsWith('Mii_Cheeks')
+    ) {
+      return;
+    }
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const skipMat = mats.some((m) => {
+      const mn = (m?.name || '').toLowerCase();
+      return !m || m.transparent || (m as THREE.MeshStandardMaterial).alphaTest > 0 || mn.includes('iris') || mn.includes('blush') || mn.includes('sclera') || mn.includes('glass');
+    });
+    if (skipMat) return;
+    attachToonOutline(mesh, 'char');
+  });
 
   // Apply stature / build morph cleanly
   if (cfg.build === 'petit') {
